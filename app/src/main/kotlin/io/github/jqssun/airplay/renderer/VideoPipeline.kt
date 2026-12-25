@@ -7,6 +7,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.Matrix
 import android.util.Log
+import android.os.SystemClock
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -19,9 +20,10 @@ class VideoPipeline {
     private val lock = Object()
     private var thread: Thread? = null
     @Volatile private var running = false
+    @Volatile var failed = false; private set
 
     private var egl: EglCore? = null
-    private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+    private lateinit var window: EGLSurface
     private var winW = 0
     private var winH = 0
 
@@ -34,7 +36,7 @@ class VideoPipeline {
     private var hasFrame = false
 
     private var surfaceTexture: SurfaceTexture? = null
-    var inputSurface: Surface? = null; private set
+    @Volatile var inputSurface: Surface? = null; private set
 
     @Volatile private var frameAvailable = false
     private var pendingDisplay: Surface? = null
@@ -43,10 +45,20 @@ class VideoPipeline {
     @Volatile private var videoH = 0
 
     fun start() = synchronized(lock) {
-        if (running) return@synchronized
+        if (running || failed) return@synchronized
         running = true
         thread = Thread({ _loop() }, "VideoPipeline").also { it.start() }
-        while (inputSurface == null && running) lock.wait()
+        val deadline = SystemClock.elapsedRealtime() + 1500
+        while (inputSurface == null && running) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) {
+                failed = true
+                running = false
+                lock.notifyAll()
+                break
+            }
+            lock.wait(remaining)
+        }
     }
 
     fun setDisplaySurface(surface: Surface?) = synchronized(lock) {
@@ -58,7 +70,7 @@ class VideoPipeline {
     fun setVideoSize(w: Int, h: Int) {
         videoW = w
         videoH = h
-        surfaceTexture?.setDefaultBufferSize(w, h)
+        runCatching { surfaceTexture?.setDefaultBufferSize(w, h) }
     }
 
     fun release() {
@@ -67,19 +79,30 @@ class VideoPipeline {
             running = false
             lock.notifyAll()
         }
-        thread?.join()
+        // A stuck vendor driver must not hang service shutdown. The instance is retired.
+        thread?.join(350)
         thread = null
     }
 
     private fun _loop() {
         try {
+            window = EGL14.EGL_NO_SURFACE
             egl = EglCore()
             _initGl()
+            if (running) drawLoop()
         } catch (e: Exception) {
-            Log.e(TAG, "GL init failed", e)
-            synchronized(lock) { running = false; lock.notifyAll() }
-            return
+            failed = true
+            Log.e(TAG, "Mirror display unavailable", e)
+        } finally {
+            synchronized(lock) {
+                running = false
+                lock.notifyAll()
+            }
+            runCatching { _releaseGl() }
         }
+    }
+
+    private fun drawLoop() {
         Matrix.setIdentityM(texMatrix, 0)
         synchronized(lock) {
             inputSurface = Surface(surfaceTexture)
@@ -105,7 +128,6 @@ class VideoPipeline {
             if (displayChanged) _bindDisplay(newDisplay)
             if (doFrame) _consumeAndDraw()
         }
-        _releaseGl()
     }
 
     private fun _bindDisplay(surface: Surface?) {
@@ -116,7 +138,12 @@ class VideoPipeline {
             window = EGL14.EGL_NO_SURFACE
         }
         if (surface == null || !surface.isValid) return
-        window = egl.windowSurface(surface)
+        window = try {
+            egl.windowSurface(surface)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Display surface was detached", e)
+            return
+        }
         if (window == EGL14.EGL_NO_SURFACE) {
             Log.w(TAG, "eglCreateWindowSurface failed: ${EGL14.eglGetError()}")
             return
@@ -135,6 +162,7 @@ class VideoPipeline {
             // no display: keep consuming so decoder doesn't stall
             egl.makeCurrent()
             st.updateTexImage()
+            st.getTransformMatrix(texMatrix)
             hasFrame = true
             return
         }
@@ -215,7 +243,7 @@ class VideoPipeline {
             it.close()
         }
         egl = null
-        window = EGL14.EGL_NO_SURFACE
+        if (::window.isInitialized) window = EGL14.EGL_NO_SURFACE
     }
 
     companion object {

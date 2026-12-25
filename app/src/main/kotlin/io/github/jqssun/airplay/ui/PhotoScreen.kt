@@ -33,7 +33,7 @@ import io.github.jqssun.airplay.photo.PhotoServer
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.*
 
-private fun qr(link: String): Bitmap {
+internal fun qr(link: String): Bitmap {
     val map = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 600, 600)
     val pixels = IntArray(600 * 600) {
         if (map[it % 600, it / 600]) 0xff08162d.toInt() else 0xffffffff.toInt()

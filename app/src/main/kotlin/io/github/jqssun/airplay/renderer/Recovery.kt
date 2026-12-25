@@ -1,0 +1,104 @@
+// Jingyu Cast · GPL-3.0
+package io.github.jqssun.airplay.renderer
+
+import androidx.media3.common.PlaybackException as Error
+
+enum class Failure(val hint: String) {
+    TRANSIENT("网络未恢复，请检查连接后重新投送"),
+    ADDRESS("视频链接无效或已过期，请从原应用重新投送"),
+    ACCESS("视频访问受限，请在原应用检查播放权限"),
+    FORMAT("电视无法播放此格式，可尝试屏幕镜像"),
+    OTHER("视频播放失败，请在原应用重新投送");
+
+    companion object {
+        fun classify(code: Int, http: Int? = null): Failure = when {
+            http == 401 || http == 403 -> ACCESS
+            http == 408 || http == 502 || http == 503 || http == 504 || http == 500 -> TRANSIENT
+            http != null -> ADDRESS
+            else -> when (code) {
+                Error.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, Error.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                Error.ERROR_CODE_BEHIND_LIVE_WINDOW -> TRANSIENT
+                Error.ERROR_CODE_IO_BAD_HTTP_STATUS, Error.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
+                Error.ERROR_CODE_IO_FILE_NOT_FOUND -> ADDRESS
+                Error.ERROR_CODE_DECODER_INIT_FAILED, Error.ERROR_CODE_DECODING_FAILED,
+                Error.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, Error.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                Error.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED, Error.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> FORMAT
+                Error.ERROR_CODE_AUTHENTICATION_EXPIRED, Error.ERROR_CODE_PERMISSION_DENIED,
+                in Error.ERROR_CODE_DRM_UNSPECIFIED..Error.ERROR_CODE_DRM_LICENSE_EXPIRED -> ACCESS
+                else -> OTHER
+            }
+        }
+    }
+}
+
+// One instance per movie. Focus, short READY blips and an idle pause never replenish retries.
+class PlaybackRecovery(private val later: (Long, () -> Unit) -> (() -> Unit)) {
+    private var cancel: () -> Unit = {}
+    private var sequence = 0
+    private var attempts = 0
+    private var stableSince: Long? = null
+    var indicator = 0
+        private set
+
+    fun playing(nowMs: Long, playing: Boolean) {
+        if (!playing) {
+            stableSince = null
+            return
+        }
+        val since = stableSince ?: nowMs.also { stableSince = it }
+        if (nowMs - since >= 30_000) attempts = 0
+    }
+
+    fun ready() {
+        sequence++
+        cancel()
+        cancel = {}
+        indicator = 0
+    }
+
+    fun retry(failure: Failure, prepare: () -> Unit): Boolean {
+        ready()
+        stableSince = null
+        if (failure != Failure.TRANSIENT || attempts >= 2) return false
+        indicator = ++attempts
+        val ticket = sequence
+        cancel = later(if (attempts == 1) 1500L else 4000L) {
+            if (ticket == sequence) {
+                sequence++
+                cancel = {}
+                prepare()
+            }
+        }
+        return true
+    }
+}
+
+// Use changes in cumulative counters, not raw FPS: a static desktop may send no frames.
+class MirrorHealth {
+    private var previous: Sample? = null
+    private var consecutive = 0
+    var reason: String? = null
+        private set
+    data class Sample(val ms: Long, val frames: Long, val drops: Long, val errors: Int, val underruns: Int)
+
+    fun sample(s: Sample) {
+        val prev = previous
+        if (prev == null || s.ms - prev.ms > 5000 || s.frames < prev.frames || s.drops < prev.drops) {
+            previous = s
+            consecutive = 0
+            return
+        }
+        if (s.ms - prev.ms < 2000) return
+        previous = s
+        val input = s.frames - prev.frames
+        val lost = s.drops - prev.drops
+        val issue = when {
+            s.errors > prev.errors -> "解码器多次重置"
+            input >= 20 && lost >= 2 && lost * 100 >= input * 3 -> "镜像持续丢帧"
+            input >= 20 && s.underruns - prev.underruns >= 3 -> "音频缓冲多次不足"
+            else -> null
+        }
+        consecutive = if (issue != null) consecutive + 1 else 0
+        if (consecutive >= 2) reason = issue
+    }
+}

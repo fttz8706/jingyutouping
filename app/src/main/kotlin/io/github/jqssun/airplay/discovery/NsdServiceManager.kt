@@ -1,7 +1,10 @@
 // Jingyu Cast · modified from android-airplay-server v0.0.36 (GPL-3.0).
 package io.github.jqssun.airplay.discovery
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -11,43 +14,56 @@ import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.core.content.ContextCompat
 import java.net.Inet4Address
 
-data class MdnsService(val name: String, val type: String, val port: Int, val txt: Map<String, String>)
-
-// Keep registration, retries, and teardown on the same looper. Re-advertising
-// must not restart the decoder or terminate an active stream.
-class NsdServiceManager(private val ctx: Context, private val nameChanged: (String?) -> Unit) {
+class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val publications = Publications(::schedule, ::publish, report)
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val active = mutableMapOf<String, NsdManager.RegistrationListener>()
     private var records = emptyList<MdnsService>()
     private var released = false
-    private var generation = 0
     private var link: String? = null
-    private val refresh = Runnable {
-        if (!released) {
-            unregister()
-            records.forEach { publish(it, 0) }
+    private val refresh = Runnable { if (!released) publications.replace(records) }
+
+    private fun schedule(delayMs: Long, task: () -> Unit): () -> Unit {
+        val runnable = Runnable { if (!released) task() }
+        main.postDelayed(runnable, delayMs)
+        return { main.removeCallbacks(runnable) }
+    }
+
+    // Re-register only the Bonjour records. Never tear down an active decoder.
+    fun refreshSoon() {
+        if (released) return
+        main.removeCallbacks(refresh)
+        main.postDelayed(refresh, 900)
+    }
+
+    private val wake = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) refreshSoon()
         }
     }
+
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) {
             val addr = p.linkAddresses.firstOrNull { it.address is Inet4Address } ?: return
             main.post {
                 if (released) return@post
                 val next = "$n/$addr"
-                if (link != null && link != next) {
-                    main.removeCallbacks(refresh)
-                    main.postDelayed(refresh, 1000)
-                }
+                if (link != next) refreshSoon()
                 link = next
             }
         }
         override fun onLost(n: Network) {
-            main.post { if (link?.startsWith("$n/") == true) link = "" }
+            main.post {
+                if (released || link?.startsWith("$n/") != true) return@post
+                main.removeCallbacks(refresh)
+                link = null
+                publications.replace(emptyList())
+            }
         }
     }
 
@@ -63,32 +79,30 @@ class NsdServiceManager(private val ctx: Context, private val nameChanged: (Stri
 
     fun register(services: List<MdnsService>) {
         records = services
+        link = runCatching {
+            val n = cm?.activeNetwork ?: return@runCatching null
+            val addr = cm.getLinkProperties(n)?.linkAddresses?.firstOrNull { it.address is Inet4Address }
+            addr?.let { "$n/$it" }
+        }.getOrNull()
         runCatching { cm?.registerDefaultNetworkCallback(network) }
+        runCatching {
+            ContextCompat.registerReceiver(ctx, wake, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
         refresh.run()
     }
 
-    private fun publish(s: MdnsService, attempt: Int) {
-        val epoch = generation
+    private fun publish(s: MdnsService, result: (String?) -> Unit): () -> Unit {
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
-                main.post {
-                    if (active[s.type] === this && s.type == "_airplay._tcp") nameChanged(info.serviceName)
-                }
+                main.post { result(info.serviceName) }
             }
             override fun onRegistrationFailed(info: NsdServiceInfo?, code: Int) {
-                main.post {
-                    if (active[s.type] !== this) return@post
-                    active.remove(s.type)
-                    Log.w("Jingyu", "Discovery ${s.type}: $code. Retrying.")
-                    main.postDelayed({
-                        if (!released && generation == epoch) publish(s, attempt + 1)
-                    }, 1000L shl attempt.coerceAtMost(5))
-                }
+                Log.w("Jingyu", "Discovery ${s.type}: $code. Retrying.")
+                main.post { result(null) }
             }
             override fun onServiceUnregistered(info: NsdServiceInfo?) {}
             override fun onUnregistrationFailed(info: NsdServiceInfo?, code: Int) {}
         }
-        active[s.type] = listener
         try {
             val info = NsdServiceInfo().apply {
                 serviceName = s.name
@@ -100,20 +114,15 @@ class NsdServiceManager(private val ctx: Context, private val nameChanged: (Stri
         } catch (_: RuntimeException) {
             listener.onRegistrationFailed(null, -1)
         }
-    }
-
-    private fun unregister() {
-        generation++
-        active.values.forEach { runCatching { nsd?.unregisterService(it) } }
-        active.clear()
-        nameChanged(null)
+        return { runCatching { nsd?.unregisterService(listener) } }
     }
 
     fun release() {
         released = true
         runCatching { cm?.unregisterNetworkCallback(network) }
+        runCatching { ctx.unregisterReceiver(wake) }
         main.removeCallbacksAndMessages(null)
-        unregister()
+        publications.replace(emptyList())
         runCatching { multicastLock?.release() }
         multicastLock = null
     }

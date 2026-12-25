@@ -5,13 +5,14 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.util.Log
+import android.os.SystemClock
 import android.view.Surface
 import io.github.jqssun.airplay.renderer.DecoderSelector.Companion.videoCaps
 
 class VideoRenderer(ctx: Context) {
 
     private val lock = Object()
-    private val pipeline = VideoPipeline()
+    private var pipeline = VideoPipeline()
     val selector = DecoderSelector(ctx)
     private var avcDecoder: MediaCodecInfo? = null
     private var hevcDecoder: MediaCodecInfo? = null
@@ -24,6 +25,10 @@ class VideoRenderer(ctx: Context) {
     private var firstFrameQueued = false
 
     // stats
+    @Volatile var codecErrors = 0; private set
+    @Volatile var outputFrames = 0L; private set
+    @Volatile var decoderSummary = ""; private set
+    private var compatibility = false
     @Volatile var fps = 0; private set
     @Volatile var bitrateBps = 0L; private set
     @Volatile var frameCount = 0L; private set
@@ -68,8 +73,18 @@ class VideoRenderer(ctx: Context) {
     }
 
     fun selectDecoders(w: Int, h: Int, fps: Int, h265: Boolean?): Boolean = synchronized(lock) {
-        avcDecoder = selector.avc()
-        hevcDecoder = if (h265 != false) selector.hevc(avcDecoder, w, h, fps, force = h265 == true) else null
+        compatibility = h265 == false && w <= 1280 && h <= 720 && fps <= 30
+        avcDecoder = runCatching { selector.avc() }.getOrNull()
+            ?: runCatching { selector.software(DecoderSelector.AVC, w, h) }.getOrNull()
+        hevcDecoder = if (h265 != false) runCatching {
+            selector.hevc(avcDecoder, w, h, fps, force = h265 == true)
+        }.getOrNull() else null
+        decoderSummary = when {
+            avcDecoder == null -> "未找到 H.264 解码器"
+            compatibility -> "H.264 · 兼容模式"
+            hevcDecoder != null -> "H.264 / H.265"
+            else -> "H.264"
+        }
         maxFps = fps
         Log.i(TAG, "decoders: avc=${avcDecoder?.name} hevc=${hevcDecoder?.name}")
         hevcDecoder != null
@@ -84,22 +99,28 @@ class VideoRenderer(ctx: Context) {
             }
             .reduceOrNull { (w1, h1), (w2, h2) -> minOf(w1, w2) to minOf(h1, h2) } ?: (1920 to 1080)
 
-    // codec per mirror session; pipeline persists across sessions
     fun startSession() = synchronized(lock) { _resetStats() }
 
-    fun stopSession() = synchronized(lock) { stopCodec() }
+    fun stopSession() = synchronized(lock) {
+        stopCodec()
+        // Do not paint the previous sender's final frame on a subsequent connection.
+        pipeline.release()
+        pipeline = VideoPipeline().also { it.setDisplaySurface(displaySurface) }
+    }
 
     private fun _resetStats() {
         fps = 0; bitrateBps = 0; frameCount = 0; codecName = ""
         droppedFrames = 0; framePacingJitterUs = 0
+        codecErrors = 0; outputFrames = 0; _lastStatReset = SystemClock.elapsedRealtime()
         _framesThisSec = 0; _bytesThisSec = 0
     }
 
     private fun _updateStats(size: Int) {
-        val now = System.currentTimeMillis()
-        if (now - _lastStatReset >= 1000) {
-            fps = _framesThisSec
-            bitrateBps = _bytesThisSec * 8
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = now - _lastStatReset
+        if (elapsed >= 1000) {
+            fps = (_framesThisSec * 1000L / elapsed).toInt()
+            bitrateBps = _bytesThisSec * 8000L / elapsed
             framePacingJitterUs = _computeFramePacingJitterUs()
             _framesThisSec = 0
             _bytesThisSec = 0
@@ -125,6 +146,10 @@ class VideoRenderer(ctx: Context) {
             _updateStats(data.size)
             if (videoWidth == 0 || videoHeight == 0) return
 
+            if (pipeline.failed) {
+                stopCodec()
+                pipeline = VideoPipeline().also { it.setDisplaySurface(displaySurface) }
+            }
             if (codec == null || isH265 != currentH265) {
                 // a stale reference frame decodes to corruption, so wait for a keyframe to (re)start
                 if (!_isKeyframe(data, isH265)) {
@@ -139,6 +164,7 @@ class VideoRenderer(ctx: Context) {
                 _feedToCodec(data, ntpTimeNs)
                 drainOutput()
             } catch (e: Exception) {
+                codecErrors++
                 Log.w(TAG, "Codec error, resetting", e)
                 stopCodec()
             }
@@ -188,7 +214,7 @@ class VideoRenderer(ctx: Context) {
     private fun startCodec(h265: Boolean) {
         pipeline.start()
         pipeline.setVideoSize(videoWidth, videoHeight)
-        val s = pipeline.inputSurface ?: return
+        val s = pipeline.inputSurface ?: error("No GL input surface")
         currentH265 = h265
         val mime = if (h265) DecoderSelector.HEVC else DecoderSelector.AVC
         val info = (if (h265) hevcDecoder else avcDecoder) ?: error("no decoder selected for $mime")
@@ -209,7 +235,7 @@ class VideoRenderer(ctx: Context) {
         var tryNum = 0
         while (true) {
             val format = _format(mime, info)
-            val more = selector.lowLatencyOptions(format, info, mime, tryNum)
+            val more = !compatibility && selector.lowLatencyOptions(format, info, mime, tryNum)
             try {
                 _startDecoder(MediaCodec.createByCodecName(info.name), format, s, h265)
                 return
@@ -223,7 +249,7 @@ class VideoRenderer(ctx: Context) {
 
     private fun _format(mime: String, info: MediaCodecInfo) = MediaFormat.createVideoFormat(mime, videoWidth, videoHeight).apply {
         setInteger(MediaFormat.KEY_FRAME_RATE, maxFps)
-        if (selector.adaptive(info, mime)) {
+        if (!compatibility && selector.adaptive(info, mime)) {
             setInteger(MediaFormat.KEY_MAX_WIDTH, videoWidth)
             setInteger(MediaFormat.KEY_MAX_HEIGHT, videoHeight)
         }
@@ -257,10 +283,8 @@ class VideoRenderer(ctx: Context) {
         _ptsBaseUs = Long.MIN_VALUE
         _wallBaseNs = 0L
         codec?.let {
-            try {
-                it.stop()
-                it.release()
-            } catch (_: Exception) {}
+            runCatching { it.stop() }
+            runCatching { it.release() }
         }
         codec = null
     }
@@ -271,6 +295,7 @@ class VideoRenderer(ctx: Context) {
         while (true) {
             val idx = c.dequeueOutputBuffer(info, 0)
             if (idx < 0) break
+            outputFrames++
             _recordOutputFrameTime()
             if (scheduledOutputBufferRelease) {
                 // schedule frame at VSYNC matching its NTP presentation time
@@ -287,8 +312,7 @@ class VideoRenderer(ctx: Context) {
     }
 
     fun release() = synchronized(lock) {
-        stopCodec()
-        pipeline.release()
+        stopSession()
         _resetStats()
     }
 

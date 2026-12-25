@@ -24,7 +24,11 @@ object DmapParser {
     // tags that are containers (contain nested dmap items)
     private val CONTAINER_TAGS = setOf("mlit", "mcon", "mlcl")
 
-    fun parse(data: ByteArray): Map<String, Any> {
+    fun parse(data: ByteArray): Map<String, Any> =
+        if (data.size > 512 * 1024) emptyMap() else parse(data, 0)
+
+    private fun parse(data: ByteArray, depth: Int): Map<String, Any> {
+        if (depth > 8) return emptyMap()
         val result = mutableMapOf<String, Any>()
         val buf = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
         while (buf.remaining() >= 8) {
@@ -36,7 +40,7 @@ object DmapParser {
             val payload = ByteArray(len)
             buf.get(payload)
             result[tag] = when {
-                tag in CONTAINER_TAGS -> parse(payload)
+                tag in CONTAINER_TAGS -> parse(payload, depth + 1)
                 tag in INT_TAGS -> _readInt(payload)
                 else -> String(payload, Charsets.UTF_8)
             }

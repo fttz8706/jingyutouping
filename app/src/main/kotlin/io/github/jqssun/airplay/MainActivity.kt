@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity() {
         if (!viewModel.pref(Prefs.RUN_IN_BACKGROUND).value && !isChangingConfigurations &&
             service?.serverState?.value == AirPlayService.ServerState.RUNNING &&
             service?.connectionCount?.value == 0) {
-            viewModel.stopServer()
+            service?.stopServer()
         }
     }
 

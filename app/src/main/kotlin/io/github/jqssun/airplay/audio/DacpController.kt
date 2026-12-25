@@ -17,20 +17,23 @@ import java.util.concurrent.Executors
  */
 class DacpController(ctx: Context) {
 
-    private val nsdManager = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val nsdManager = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val exec = Executors.newSingleThreadExecutor()
 
-    @Volatile var dacpId = ""
-    @Volatile var activeRemote = ""
-    @Volatile private var host = ""
-    @Volatile private var port = 0
+    private class Endpoint(val id: String, val remote: String, val host: String, val port: Int)
+    @Volatile private var endpoint: Endpoint? = null
+    private var generation = 0L
+    private var released = false
 
-    val ready: Boolean get() = host.isNotEmpty() && activeRemote.isNotEmpty()
+    val ready: Boolean get() = endpoint != null
 
+    @Synchronized
     fun update(dacpId: String, activeRemote: String) {
-        this.dacpId = dacpId
-        this.activeRemote = activeRemote
-        _resolve()
+        if (released) return
+        val old = endpoint
+        if (old != null && old.id == dacpId && old.remote == activeRemote) return
+        reset()
+        if (activeRemote.isNotEmpty()) _resolve(dacpId, activeRemote, generation)
     }
 
     fun play() = _send("/ctrl-int/1/play")
@@ -43,19 +46,20 @@ class DacpController(ctx: Context) {
     fun beginRewind() = _send("/ctrl-int/1/beginrew")
     fun playResume() = _send("/ctrl-int/1/playresume")
 
+    @Synchronized
     fun reset() {
-        dacpId = ""
-        activeRemote = ""
-        host = ""
-        port = 0
+        generation++
+        endpoint = null
     }
 
+    @Synchronized
     fun release() {
+        released = true
         reset()
-        exec.shutdownNow()
+        exec.shutdown()
     }
 
-    private fun _resolve() {
+    private fun _resolve(dacpId: String, remote: String, epoch: Long) {
         if (dacpId.isEmpty()) return
         val serviceName = "iTunes_Ctrl_$dacpId"
         val info = NsdServiceInfo().apply {
@@ -63,14 +67,16 @@ class DacpController(ctx: Context) {
             this.serviceName = serviceName
         }
         try {
-            nsdManager.resolveService(info, object : NsdManager.ResolveListener {
+            nsdManager?.resolveService(info, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(si: NsdServiceInfo, code: Int) {
                     Log.w(TAG, "DACP resolve failed: $code")
                 }
                 override fun onServiceResolved(si: NsdServiceInfo) {
-                    host = si.host.hostAddress ?: return
-                    port = si.port
-                    Log.i(TAG, "DACP resolved: $host:$port")
+                    val address = si.host?.hostAddress ?: return
+                    if (si.port !in 1..65535) return
+                    synchronized(this@DacpController) {
+                        if (generation == epoch) endpoint = Endpoint(dacpId, remote, address, si.port)
+                    }
                 }
             })
         } catch (e: Exception) {
@@ -80,23 +86,28 @@ class DacpController(ctx: Context) {
 
     private fun _send(path: String): ListenableFuture<Unit> {
         val result = SettableFuture.create<Unit>()
-        if (!ready) {
+        val target = endpoint
+        if (target == null) {
             result.setException(IOException("dacp endpoint not resolved"))
             return result
         }
         try {
             exec.execute {
                 try {
-                    val url = "http://$host:$port$path"
-                    val conn = URL(url).openConnection() as HttpURLConnection
-                    conn.requestMethod = "GET"
-                    conn.setRequestProperty("Active-Remote", activeRemote)
-                    conn.setRequestProperty("Host", "$host:$port")
-                    conn.connectTimeout = 2000
-                    conn.readTimeout = 2000
-                    val code = conn.responseCode
-                    try { conn.inputStream.readBytes() } catch (_: Exception) {}
-                    conn.disconnect()
+                    if (target !== endpoint) {
+                        result.cancel(false)
+                        return@execute
+                    }
+                    val conn = URL("http", target.host, target.port, path).openConnection() as HttpURLConnection
+                    val code = try {
+                        conn.instanceFollowRedirects = false
+                        conn.setRequestProperty("Active-Remote", target.remote)
+                        conn.connectTimeout = 2000
+                        conn.readTimeout = 2000
+                        conn.responseCode
+                    } finally {
+                        conn.disconnect()
+                    }
                     if (code in 200..299) {
                         result.set(Unit)
                     } else {

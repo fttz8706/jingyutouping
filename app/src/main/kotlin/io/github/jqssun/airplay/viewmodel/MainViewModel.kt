@@ -10,6 +10,8 @@ import androidx.media3.common.Player
 import io.github.jqssun.airplay.Pref
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.audio.TrackInfo
+import io.github.jqssun.airplay.discovery.Discovery
+import io.github.jqssun.airplay.renderer.MirrorHealth
 import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.service.AirPlayService
@@ -177,10 +179,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val trackInfo: StateFlow<TrackInfo> = _trackInfo.asStateFlow()
 
 
-    private val _broadcast = MutableStateFlow<String?>(null)
-    val broadcast = _broadcast.asStateFlow()
+    private val _discovery = MutableStateFlow(Discovery())
+    val discovery = _discovery.asStateFlow()
+    private val _startupIssue = MutableStateFlow<String?>(null)
+    val startupIssue = _startupIssue.asStateFlow()
+    private val _retry = MutableStateFlow(0)
+    val retry = _retry.asStateFlow()
+    private val _advice = MutableStateFlow<String?>(null)
+    val advice = _advice.asStateFlow()
+    private var health: MirrorHealth? = null
+    private var lastSampleAt = 0L
+    val decoderSummary get() = service?.videoRenderer?.decoderSummary.orEmpty()
+    fun refreshDiscovery() { service?.refreshDiscovery() }
+
+    private fun monitorMirror(svc: AirPlayService) {
+        if (!svc.mirroringActive.value || svc.connectionCount.value == 0) {
+            health = null
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val monitor = health ?: MirrorHealth().also {
+            health = it
+            _advice.value = null
+            lastSampleAt = 0
+        }
+        if (now - lastSampleAt < 2000) return
+        lastSampleAt = now
+        val v = svc.videoRenderer
+        monitor.sample(MirrorHealth.Sample(now, v.frameCount, v.droppedFrames,
+            v.codecErrors, svc.audioRenderer.audioDebug()?.underruns ?: 0))
+        _advice.value = monitor.reason ?: if (v.codecErrors > 0 && v.outputFrames == 0L)
+            "未能解码镜像画面" else null
+    }
 
     fun applyProfile(size: String, fps: Int, adaptive: Int, codec: String) {
+        _advice.value = null
         prefs.edit().putString(Prefs.RESOLUTION.key, size)
             .putInt(Prefs.MAX_FPS.key, fps).putString(Prefs.H265.key, codec)
             .putInt(Prefs.AUDIO_ADAPTIVE_STEP.key, adaptive).apply()
@@ -200,14 +233,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         service = null
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
-        _broadcast.value = null
+        _discovery.value = Discovery()
+        _retry.value = 0
+        _startupIssue.value = null
+        _pinCode.value = null
+        _videoPlaybackActive.value = false
+        _videoSessionPending.value = false
+        _mirroringActive.value = false
+        _audioOnly.value = false
+        health = null
     }
 
     fun startServer() {
+        set(Prefs.AUTO_START, true)
         service?.startServer()
     }
 
-    fun stopServer() {
+    fun pauseReception() {
+        set(Prefs.AUTO_START, false)
         service?.stopServer()
     }
 
@@ -306,7 +349,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateFromService() {
         service?.let {
             _serverState.value = it.serverState.value
-            _broadcast.value = it.broadcastName.value
+            _discovery.value = it.discovery.value
+            _startupIssue.value = it.startupIssue.value
+            monitorMirror(it)
             _connectionCount.value = it.connectionCount.value
             _videoAspect.value = it.videoAspect.value
             _videoResolution.value = it.videoResolution.value
@@ -335,6 +380,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _videoSkipSilence.value = info.skipSilence
                 }
                 _videoBuffering.value = info.buffering
+                _retry.value = info.retry
                 _videoPlaybackAspect.value = it.videoPlaybackAspect.value
                 _videoPlaybackSize.value = it.videoPlaybackSize.value
                 // stream metadata first, dmap second; senders rarely provide either for video
@@ -347,6 +393,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _videoPositionMs.value = 0
                 _videoDurationMs.value = 0
                 _videoBuffering.value = false
+                _retry.value = 0
             }
             _mirroringActive.value = it.mirroringActive.value
             _trackInfo.value = it.trackInfo.value

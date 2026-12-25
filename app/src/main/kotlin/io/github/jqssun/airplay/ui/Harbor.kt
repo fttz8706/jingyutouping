@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.util.Date
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, NAME, NETWORK }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, NAME, NETWORK, CHECK, SYNC }
 private data class Link(val ip: String = "", val wired: Boolean = false)
 private fun network(context: Context): Link = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -48,7 +48,7 @@ private fun network(context: Context): Link = runCatching {
 }.getOrDefault(Link())
 
 private enum class Quality(val label: String, val size: String, val fps: Int, val cushion: Int, val codec: String, val tip: String) {
-    STEADY("省带宽", "1280x720", 30, 4, Prefs.OFF, "网络波动、画面卡顿或老款电视"),
+    STEADY("省带宽", "1280x720", 30, 4, Prefs.OFF, "兼容模式 · H.264，关闭厂商低延迟选项"),
     DAILY("均衡", "1920x1080", 30, 3, Prefs.AUTO, "日常镜像、照片和视频，推荐使用"),
     FAST("高帧率", "1920x1080", 60, 2, Prefs.AUTO, "快速运动画面，建议使用有线网络")
 }
@@ -108,7 +108,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val state by vm.serverState.collectAsState()
     val access by vm.localNetwork.collectAsState()
     val name by vm.pref(Prefs.SERVER_NAME).collectAsState()
-    val announced by vm.broadcast.collectAsState()
+    val discovery by vm.discovery.collectAsState()
+    val issue by vm.startupIssue.collectAsState()
+    val advice by vm.advice.collectAsState()
+    val audioDelay by vm.pref(Prefs.AUDIO_LATENCY_MS).collectAsState()
+    val announced = discovery.mirror?.name
     val pin by vm.pref(Prefs.REQUIRE_PIN).collectAsState()
     val debug by vm.pref(Prefs.DEBUG_ENABLED).collectAsState()
     val size by vm.pref(Prefs.RESOLUTION).collectAsState()
@@ -131,24 +135,34 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val display = announced ?: name
     val grant = access != LocalNetworkAccess.GRANTED
     val running = state == ServerState.RUNNING
-    val ready = running && link.ip.isNotEmpty() && announced != null
+    val ready = !grant && running && link.ip.isNotEmpty() && discovery.ready
     val status = when {
         grant -> "需要局域网权限"
         state == ServerState.ERROR -> "接收服务启动失败"
         !running -> "已暂停接收"
         link.ip.isEmpty() -> "等待网络连接"
         conns > 0 -> "正在建立连接"
-        announced == null -> "正在发布设备名称"
-        else -> "已就绪，等待投屏"
+        else -> discovery.summary
     }
     fun open(next: Page) {
         if (page == Page.HOME) last = next
         page = next
     }
-    fun back() { page = if (page == Page.NAME) Page.SETTINGS else Page.HOME }
+    fun back() {
+        page = when (page) {
+            Page.NAME, Page.NETWORK -> Page.SETTINGS
+            Page.CHECK -> Page.NETWORK
+            Page.SYNC -> Page.QUALITY
+            else -> Page.HOME
+        }
+    }
     BackHandler(page != Page.HOME) { back() }
     LaunchedEffect(page, grant, running) {
-        if (page != Page.PHOTO) focus.requestFocusUntilLanded()
+        if (page != Page.PHOTO && page != Page.CHECK) focus.requestFocusUntilLanded()
+    }
+    if (page == Page.CHECK) {
+        LinkCheck(link.ip) { back() }
+        return@TelevisionFrame
     }
     if (page == Page.PHOTO) {
         PhotoScreen(link.ip, name) { back() }
@@ -181,8 +195,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         Spacer(Modifier.height(14.dp))
         Text(when {
             grant -> "允许访问附近设备，让 iPhone 和 Mac 找到这台电视。"
+            !running && issue != null -> issue.orEmpty()
             !running -> "启动接收后，即可从 iPhone 或 Mac 投屏。"
             link.ip.isEmpty() -> "请将电视和发送设备连接到同一局域网。"
+            advice != null && current != Quality.STEADY -> "上次$advice，建议在「画质」中选择省带宽"
+            advice != null -> "上次$advice，建议检查网络或改用网线"
             else -> "在同一局域网的 iPhone 或 Mac 上打开控制中心"
         }, fontSize = 17.sp, color = Color(0xffedf5ff))
         Spacer(Modifier.height(7.dp))
@@ -213,6 +230,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Page.SETTINGS -> "投屏设置"
             Page.NAME -> "电视名称"
             Page.NETWORK -> "连接诊断"
+            Page.SYNC -> "音画校准"
             else -> "投屏指南"
         }
         Text(heading, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
@@ -235,7 +253,30 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                         back()
                     }
                 }
-                Note("画质为镜像上限，实际效果由发送设备和电视决定。切换画质后请重新连接。")
+                CastButton("音画校准", Icons.Rounded.Tune, Modifier.fillMaxWidth(),
+                    detail = "调整下次连接时报告的音频延迟",
+                    trailing = if (audioDelay == -1) "默认" else "$audioDelay ms") { open(Page.SYNC) }
+                Note("画质为镜像上限。切换画质后请重新连接。")
+            }
+            Page.SYNC -> {
+                var draft by remember { mutableIntStateOf(if (audioDelay < 0) 250 else audioDelay) }
+                Text("$draft ms", fontSize = 36.sp, fontWeight = FontWeight.SemiBold, color = Apricot)
+                Note("默认 250 毫秒。用拍手视频对比口型和声音，每次微调一档。若偏差变大，请反向调整。")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CastButton("减 25 ms", Icons.Rounded.Remove, Modifier.focusRequester(focus)) {
+                        draft = (draft - 25).coerceAtLeast(0)
+                    }
+                    CastButton("加 25 ms", Icons.Rounded.Add) { draft = (draft + 25).coerceAtMost(1000) }
+                }
+                CastButton("保存", Icons.Rounded.Check) {
+                    vm.set(Prefs.AUDIO_LATENCY_MS, if (draft == 250) -1 else draft)
+                    back()
+                }
+                CastButton("恢复默认", Icons.Rounded.Refresh) {
+                    vm.set(Prefs.AUDIO_LATENCY_MS, -1)
+                    back()
+                }
+                Note("重新连接后生效。此设置只向发送端报告延迟，实际效果取决于设备和应用，不调整直投视频。")
             }
             Page.SETTINGS -> {
                 CastButton("电视名称", Icons.Rounded.Tv, first, detail = name) { open(Page.NAME) }
@@ -243,11 +284,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 CastButton("播放信息", Icons.Rounded.Speed, detail = "镜像时显示帧率、码率和丢帧情况", trailing = if (debug) "已开启" else "已关闭") { vm.set(Prefs.DEBUG_ENABLED, !debug) }
                 CastButton("连接诊断", Icons.Rounded.Sensors, detail = "找不到电视或连接失败时查看") { open(Page.NETWORK) }
                 CastButton(if (running) "暂停接收" else "启动接收", Icons.Rounded.PowerSettingsNew) {
-                    if (running) vm.stopServer() else vm.startServer()
+                    if (grant) onLocalNetwork() else if (running) vm.pauseReception() else vm.startServer()
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.0   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.1   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.NAME -> {
                 var draft by remember { mutableStateOf(name) }
@@ -265,14 +306,28 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 }
             }
             Page.NETWORK -> {
-                Tip(Icons.Rounded.Wifi, status, "本机地址  " + link.ip.ifEmpty { "未获取到 IPv4 地址" } +
-                    "\n设备广播  " + (announced ?: "尚未发布"))
-                Note("确保设备在同一局域网，避开访客网络和开启设备隔离的 Wi-Fi。若电视自带投屏占用端口，请先退出其他接收应用。")
-                Note("网络不稳时优先将电视接入网线，或使用 5 GHz Wi-Fi。若画面卡顿，可在首页切换为省带宽。")
-                CastButton("重新启动接收", Icons.Rounded.Refresh, Modifier.focusRequester(focus)) {
-                    if (grant) onLocalNetwork() else vm.reconnect()
+                val networkType = if (link.wired) "有线网络" else "局域网"
+                val missing = if (!running) "已停止" else "等待网络"
+                Note("$networkType    ${link.ip.ifEmpty { "未获取到 IPv4 地址" }}\n" +
+                    "屏幕镜像    ${discovery.mirror?.label ?: missing}\n" +
+                    "音乐接收    ${discovery.music?.label ?: missing}\n" +
+                    "镜像解码    ${if (running) vm.decoderSummary else "未启动"}")
+                Note(when {
+                    grant -> "请允许局域网访问，再进行连接测试。"
+                    !running -> issue ?: "当前已暂停接收。"
+                    link.ip.isEmpty() -> "检查网线或 Wi-Fi。恢复联网后会重新发布。"
+                    discovery.ready -> "电视已发布设备名称。若手机找不到，请先扫码，再检查路由器的设备隔离和组播设置。"
+                    else -> "正在尝试发布设备名称。请让电视与发送设备连接同一个家庭网络。"
+                })
+                CastButton(if (grant) "允许访问" else "扫码测试连接", Icons.Rounded.Wifi,
+                    Modifier.focusRequester(focus)) { if (grant) onLocalNetwork() else open(Page.CHECK) }
+                if (running) CastButton("刷新设备广播", Icons.Rounded.Sensors) {
+                    vm.refreshDiscovery()
+                }
+                CastButton(if (running) "重新启动接收" else "启动接收", Icons.Rounded.Refresh) {
+                    if (grant) onLocalNetwork() else if (running) vm.reconnect() else vm.startServer()
                     last = Page.HELP
-                    back()
+                    page = Page.HOME
                 }
             }
             else -> Unit

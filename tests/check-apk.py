@@ -6,12 +6,12 @@ import struct
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-apk = root / "dist/JingyuCast-1.0.0.apk"
+apk = root / "dist/JingyuCast-1.1.0.apk"
 with zipfile.ZipFile(apk) as bundle:
     assert bundle.testzip() is None
     assert bundle.read("assets/album.html") == (root/"app/src/main/assets/album.html").read_bytes()
     dex = b''.join(bundle.read(f) for f in bundle.namelist() if f.endswith(".dex"))
-    for cls in ("MainActivity", "service/AirPlayService", "bridge/NativeBridge", "photo/PhotoServer", "ui/HarborKt"):
+    for cls in ("MainActivity", "service/AirPlayService", "bridge/NativeBridge", "photo/PhotoServer", "ui/HarborKt", "renderer/PlaybackRecovery", "discovery/Publications", "discovery/LinkProbe", "renderer/MirrorHealth"):
         assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex
     assert not any(name.endswith(('.pem', '.jks', '.p12')) for name in bundle.namelist())
     bridge = (root/"app/src/main/kotlin/io/github/jqssun/airplay/bridge/NativeBridge.kt").read_text()

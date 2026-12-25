@@ -156,6 +156,7 @@ fun MainScreen(
         }
         val videoPlaybackSize by viewModel.videoPlaybackSize.collectAsState()
         val buffering by viewModel.videoBuffering.collectAsState()
+        val retry by viewModel.retry.collectAsState()
         val videoTitle by viewModel.videoTitle.collectAsState()
         val speed by viewModel.videoSpeed.collectAsState()
         val isPipSupported = remember {
@@ -261,7 +262,12 @@ fun MainScreen(
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
             }
             if (buffering) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(72.dp))
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(modifier = Modifier.size(52.dp))
+                    if (retry > 0) Text("正在恢复播放   $retry / 2",
+                        Modifier.padding(top = 12.dp).background(Color.Black.copy(.7f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 15.dp, vertical = 7.dp), color = Color.White)
+                }
             }
             DoubleTapIndicator(tapGestureState = tapGestureState)
             val seekAmountMs = seekGestureState.seekAmountMs
