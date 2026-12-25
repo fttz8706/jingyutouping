@@ -20,9 +20,15 @@ public final class AlbumHarness {
         server.start(10000, true);
         System.out.println(server.getAddress() + "#" + server.getCode());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {server.retire(); server.stop();}));
+        long schedule = -1, due = 0;
         while (true) {
-            Thread.sleep(5000);
-            server.command("tick");
+            var slide = server.getSlide().getValue();
+            if (slide.getSchedule() != schedule) {
+                schedule = slide.getSchedule();
+                due = System.nanoTime() + slide.getSeconds() * 1_000_000_000L;
+            }
+            if (slide.getAuto() && System.nanoTime() >= due) server.getAlbum().tick(schedule);
+            Thread.sleep(35);
         }
     }
 }

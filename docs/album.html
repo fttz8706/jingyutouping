@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 家庭相册</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#162c45;background:#fff;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,#081832eb,#0d214639),url(../app/src/main/res/drawable-nodpi/bay.png) center 60%/cover;color:white;padding:31px 50px 34px}
+.brand,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}
+.brand b{color:#ffcfad}
+h1{font-size:34px;line-height:1.35;margin:19px 0 5px;letter-spacing:1px}
+header p{color:#dceaff;margin:0}
+main{padding:28px 50px 18px}
+h2{font-size:21px;margin:0 0 8px;line-height:1.45}
+p{margin:0 0 15px}
+.tour{display:grid;grid-template-columns:244px auto;gap:32px;align-items:center}
+.tour img{display:block;width:100%;border-radius:21px}
+h3{font-size:17px;display:flex;gap:9px;align-items:center;margin:0 0 6px}
+h3 span{display:inline-grid;place-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:#173e69;color:#fff;font-size:13px}
+.tour p:last-child{margin-bottom:0}
+.tour p{line-height:1.65}
+dl{margin:0;display:grid;grid-template-columns:116px auto}
+dt,dd{margin:0;border-top:1px solid #dfe7ef;padding:8px 0}
+dt{font-weight:600;color:#244e7e}
+.keys{margin-top:20px}
+aside{padding:14px 17px;border-radius:15px;background:#eff5fb;line-height:1.7;font-size:14px;margin-top:12px}
+footer{font-size:12px;color:#5d7290;margin-top:16px;letter-spacing:0}
+@media screen and (max-width:620px){header,main{padding:22px}.tour{display:flex;flex-direction:column-reverse;gap:20px}.tour img{max-width:280px}dl{grid-template-columns:88px auto}h1{font-size:27px}footer{flex-wrap:wrap}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏　/　家庭相册</b><span>1.3 预览版</span></div>
+<h1>把照片放到客厅大屏</h1>
+<p>iPhone、Mac Pro、Mac mini 与 Redmi 电视连接同一家庭网络</p>
+</header>
+<main>
+<section class="tour">
+<img src="album-mobile.png" alt="手机相册遥控页面">
+<div>
+<h3><span>1</span>在电视上打开照片轮播</h3>
+<p>安装 <b>JingyuCast-1.3.0-alpha1.apk</b>。打开「镜屿投屏预览」，选择「照片轮播」。只需在电视上安装。</p>
+<h3><span>2</span>用手机或 Mac 连接</h3>
+<p>iPhone 用相机扫电视上的二维码。Mac 在浏览器输入电视显示的完整地址和六位配对码。多台设备一起用时，先完成配对再发照片。</p>
+<h3><span>3</span>挑选照片</h3>
+<p>点「选择照片」可多选，Mac 也可拖入照片。第一张会直接显示，等发送完成就可以锁屏。最多 40 张，实际容量以页面显示为准。</p>
+<h3><span>4</span>开始轮播</h3>
+<p>有两张以上时，点「自动轮播」。默认每 5 秒一张，可换成 3 秒或 10 秒。开启随机顺序后，每轮展示全部照片。关闭循环后，播完会停在最后一张。</p>
+</div>
+</section>
+<section class="keys">
+<h2>电视遥控器怎么用</h2>
+<dl>
+<dt>左右键</dt><dd>切换照片，并暂停轮播。按确认键继续或暂停。</dd>
+<dt>上键</dt><dd>打开设置，切换间隔、顺序和循环。选「移除当前照片」后再次确认才移除。</dd>
+<dt>下键</dt><dd>向右旋转 90°。再次翻到这张时保留方向。</dd>
+<dt>返回键</dt><dd>从设置返回照片。在照片画面再按返回键，退出并清空电视相册。</dd>
+</dl>
+</section>
+<aside>旋转和移除仅影响电视上的临时副本。手机点「清空电视相册」会保留配对。要结束所有设备的控制，请在电视退出相册。照片经局域网 HTTP 传输，请限于可信网络使用。</aside>
+<footer><span>镜屿投屏　1.3.0-alpha1</span><span>手机界面为测试示例　　1 / 1</span></footer>
+</main>
+</html>

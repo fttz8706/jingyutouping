@@ -7,36 +7,57 @@
 <title>镜屿投屏 · 照片轮播</title>
 <style>
 *{box-sizing:border-box}
-:root{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;color:#fafdff;background:#0b1931;color-scheme:dark}
-body{margin:0;background:radial-gradient(ellipse at 70% 0%,#224877 0,transparent 63%);min-height:100vh}
-main{max-width:530px;margin:auto;padding:clamp(28px,7vh,74px) 23px 36px}
-header,.row,.brand,#connection{display:flex;align-items:center;gap:10px}
-header{justify-content:space-between;margin-bottom:clamp(40px,8vh,82px)}
+:root{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;color:#fafdff;background:#0a162b;color-scheme:dark;--apricot:#ffd0a9;--soft:#b8cbe2;--line:#bad9ff26}
+body{margin:0;background:radial-gradient(ellipse at 90% 0%,#203e64 0,transparent 59%);min-height:100vh;min-height:100svh}
+main{max-width:506px;margin:auto;padding:calc(25px + env(safe-area-inset-top)) 22px calc(30px + env(safe-area-inset-bottom))}
+header,.row,.brand,#connection,.setting,.summary,.switch,.edit,.duration{display:flex;align-items:center;gap:10px}
+header,.setting,.summary{justify-content:space-between}
+header{margin-bottom:clamp(28px,5vh,56px)}
 .brand{font-size:18px;letter-spacing:1px;font-weight:650}
-#connection{color:#d8e9fb;font-size:13px;gap:7px}
+#connection{color:#d9e8fa;font-size:13px;gap:7px}
 #connection:before{content:"";background:#ffc69d;border-radius:50%;width:7px;height:7px}
 #connection.ready:before{background:#8ef0cb}
-h1{font-size:32px;letter-spacing:1px;margin:0 0 10px}
-p{font-size:15px;line-height:1.7;color:#bdcfe5;margin:0 0 24px}
-button,input{display:block;width:100%;font:inherit;border:0;border-radius:15px;background:#ffffff15;padding:0 12px;color:inherit;min-height:54px}
-button{cursor:pointer;font-weight:550;-webkit-tap-highlight-color:transparent}
-button:disabled{opacity:.45;cursor:default}
-button:active{transform:translateY(1px)}
-button:focus-visible,input:focus-visible{outline:3px solid #ffd3af;outline-offset:3px}
-.primary{background:#fefefe;color:#0b1931}
+h1{font-size:30px;letter-spacing:1px;margin:0 0 12px;font-weight:650}
+p{font-size:15px;line-height:1.7;color:var(--soft);margin:0 0 24px}
+button,input{font:inherit;color:inherit;border:none;display:block;width:100%;min-height:50px;padding:0 10px;border-radius:15px;background:#ffffff12}
+button{cursor:pointer;font-weight:550;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:disabled{opacity:.5;cursor:default}
+button:enabled:active{transform:scale(.98)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--apricot);outline-offset:2px}
+.primary{background:#f5f8ff;color:#0b1931}
 input{text-align:center;font-size:26px;letter-spacing:8px;margin:0 0 16px;height:72px;font-variant-numeric:tabular-nums}
 input::placeholder{font-size:17px;letter-spacing:2px;color:#b3c6e1}
-#select{border:1px dashed #bad9ff63;background:#b0d3ff0a;border-radius:24px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:17px;height:218px;font-size:19px;margin-bottom:24px}
-#select svg{width:94px;overflow:visible}
-#controls{padding-top:8px}
-#position{display:block;text-align:center;margin-bottom:16px;color:#d2e1f7;font-variant-numeric:tabular-nums}
-#play{flex:1.5}
-.side{flex:1;padding:0 5px}
-#clear{background:none;color:#ffceaf;margin-top:10px}
-#message{margin-top:16px;color:#ffc69d;min-height:26px;text-align:center}
-footer{color:#97abc8;font-size:13px;line-height:1.8;text-align:center}
+#select{border:1px dashed #bad9ff70;background:#b0d3ff08;border-radius:22px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:17px;height:211px;font-size:19px}
+#select svg{width:96px;overflow:visible}
+#capacity{display:block;font-weight:400;font-size:13px;color:var(--soft);margin-top:6px}
+.filled #select{height:90px;text-align:left;flex-direction:row;justify-content:flex-start;padding-left:21px;background:linear-gradient(105deg,#263f62,#203652);border:1px solid var(--line);border-radius:18px;font-size:17px}
+.filled #select svg{width:58px}
+.filled #intro{display:none}
+.summary{margin:25px 1px 12px;color:var(--soft);font-size:14px}
+#position{color:white;font-variant-numeric:tabular-nums;font-size:18px;font-weight:600}
+.row button{flex:1;padding:0;font-size:15px}
+#play{flex:1.4;display:flex;align-items:center;justify-content:center;gap:7px}
+#play svg{fill:currentColor;width:15px}
+.settings{margin-top:20px;background:#d2e7ff0c;padding:0 16px;border-radius:18px;border:1px solid #d2e7ff0a}
+.setting{padding:0;min-height:62px;background:none;font-size:15px;font-weight:500}
+.setting+.setting{border-top:1px solid var(--line);border-radius:0}
+.duration{gap:3px;background:#06122988;padding:4px;border-radius:13px}
+.duration button{width:54px;min-height:36px;font-size:14px;font-weight:500;padding:0;color:#b8cde6;background:none;border-radius:10px}
+.duration button[aria-pressed=true]{background:#ffcfab;color:#1a2539;font-weight:650}
+.switch{width:46px;height:28px;border-radius:20px;background:#49607c;padding:4px}
+.switch:before{content:"";height:20px;width:20px;border-radius:50%;background:#fff}
+[aria-checked=true] .switch{background:#8ae4c8;justify-content:flex-end}
+[aria-checked=true] .switch:before{background:#10213a}
+.edit{font-size:14px;justify-content:center;color:#dfebff;padding:0}
+.edit svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.edits{margin-top:14px}
+#clear{background:none;color:var(--apricot);min-height:44px;margin-top:7px;font-size:14px}
+#message{margin:8px 0 14px;color:var(--apricot);text-align:center;font-size:14px}
+#message:empty{margin-top:18px}
+footer{color:#98afc9;font-size:12px;line-height:1.8;text-align:center}
 [hidden]{display:none!important}
-@media(max-height:750px){header{margin-bottom:32px}main{padding-top:28px}#select{height:160px}#select svg{width:72px}}
+@media(max-width:370px){main{padding-left:14px;padding-right:14px}.duration button{width:42px}.settings{padding:0 12px}.filled #select{padding-left:13px;gap:12px}.filled #select svg{width:44px}#capacity{font-size:12px}.row button{font-size:14px}.brand{font-size:16px}.row{gap:7px}}
+@media(max-height:750px){header{margin-bottom:16px}main{padding-top:calc(14px + env(safe-area-inset-top))}h1{font-size:25px}.summary{margin-top:14px}.setting{min-height:54px}.settings{margin-top:14px}.filled #select{height:75px}}
 </style>
 </head>
 <body>
@@ -53,55 +74,96 @@ footer{color:#97abc8;font-size:13px;line-height:1.8;text-align:center}
 </form>
 <section id="album" hidden>
 <h1>照片轮播</h1>
-<p>可多选照片，也可以直接拖到这里。第一张会立即显示在电视上。</p>
+<p id="intro">选择多张照片，或直接拖到这里。第一张会立即出现在电视上。</p>
 <input type="file" accept="image/*" multiple hidden id="files">
 <button id="select">
 <svg viewBox="0 0 104 86" aria-hidden="true"><g transform="rotate(-12 50 45)"><rect x="12" y="9" width="75" height="59" rx="8" fill="#8aa9d9"/></g><g transform="rotate(7 58 46)"><rect x="22" y="13" width="75" height="59" rx="8" fill="#fff8f1"/><rect x="27" y="18" width="65" height="49" rx="5" fill="#ffceb0"/><circle cx="73" cy="33" r="8" fill="#fff9df"/><path d="M27 57L47 33L77 67H31Q27 67 27 62Z" fill="#658fc1"/><path d="M37 67L65 43L92 59V62Q92 67 87 67Z" fill="#244977"/></g><circle cx="87" cy="67" r="15" fill="#fff"/><path d="M80 67H94M87 60V74" stroke="#162d50" stroke-width="2.5" stroke-linecap="round"/></svg>
-<span id="pickLabel">选择照片</span>
+<span><span id="pickLabel">选择照片</span><span id="capacity"></span></span>
 </button>
 <div id="controls" hidden>
-<span id="position"></span>
+<div class="summary"><span id="position"></span><span id="mode"></span></div>
 <div class="row">
-<button class="side" data-act="prev">上一张</button>
-<button class="primary" id="play" data-act="toggle">自动轮播</button>
-<button class="side" data-act="next">下一张</button>
+<button data-act="prev">上一张</button>
+<button class="primary" id="play" data-act="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="symbol"/></svg><span id="playLabel">自动轮播</span></button>
+<button data-act="next">下一张</button>
 </div>
-<button data-act="clear" id="clear">清空相册</button>
+<div class="settings">
+<div class="setting">切换间隔
+<div class="duration" role="group" aria-label="每张照片的停留时间">
+<button data-act="interval3">3 秒</button><button data-act="interval5">5 秒</button><button data-act="interval10">10 秒</button>
+</div>
+</div>
+<button id="shuffle" class="setting" data-act="random" role="switch" aria-checked="false">随机顺序<span class="switch"></span></button>
+<button id="loop" class="setting" data-act="once" role="switch" aria-checked="true">循环播放<span class="switch"></span></button>
+</div>
+<div class="row edits">
+<button class="edit" data-act="rotate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6a8 8 0 1 0 12 7M8 6a8 8 0 0 1 11 1m-4 0h5V2"/><rect x="9" y="10" width="6" height="6" rx="1"/></svg>向右旋转</button>
+<button class="edit" data-act="remove"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12h8"/></svg>移除这张</button>
+</div>
+<button data-act="clear" id="clear">清空电视相册</button>
 </div>
 </section>
 <p id="message" role="status" aria-live="polite"></p>
-<footer>照片在本机缩放，通过局域网传送，最多 40 张。<br>请使用可信网络。电视退出轮播后清空相册。</footer>
+<footer>照片经本机缩放后传到电视，退出轮播自动清空。<br>操作不会更改原图，请在可信的家庭网络中使用。</footer>
 </main>
 <script>
 'use strict';
 const el=id=>document.getElementById(id);
 const code=location.hash.slice(1);
 history.replaceState(null,'',location.pathname);
-let key='',busy=false,count=0,polling=false,version=0;
+const storageKey='jingyu.album';
+let key='',busy=false,sending=false,state=null,polling=false,version=0,timer;
 const say=msg=>el('message').textContent=msg;
-function connected(yes){
-  el('connection').textContent=yes?'已连接':'未配对';
-  el('connection').classList.toggle('ready',yes);
-  el('pair').hidden=yes;
-  el('album').hidden=!yes;
+function session(value){
+  key=value;
+  try{if(value)sessionStorage.setItem(storageKey,value);else sessionStorage.removeItem(storageKey)}catch{}
+  el('pair').hidden=!!key;
+  el('album').hidden=!key;
+  if(!key){state=null;clearTimeout(timer)}
+  connection(key?'已连接':'未配对')
+}
+function connection(label){
+  el('connection').textContent=label;
+  el('connection').classList.toggle('ready',label==='已连接');
+}
+function enable(){
+  const empty=!state||state.count===0;
+  el('select').disabled=busy||!state||state.count===state.limit||state.usedBytes===state.maxBytes;
+  el('pickLabel').textContent=sending?'正在发送…':empty?'选择照片':state.count===state.limit?'已达照片上限':'继续添加照片';
+  for(const button of document.querySelectorAll('[data-act]')){
+    button.disabled=busy||empty||(state.count<2&&['play','pause','prev','next'].includes(button.dataset.act))
+  }
 }
 function render(s){
-  count=s.count;
-  el('controls').hidden=!count;
-  el('position').textContent=(s.index+1)+' / '+count+(s.auto?'　每 5 秒切换':'');
-  el('play').textContent=s.auto?'暂停轮播':'自动轮播';
-  el('play').disabled=count<2;
-  el('clear').disabled=busy;
-  el('pickLabel').textContent=busy?'正在发送…':count?'继续添加照片':'选择照片';
+  state=s;
+  el('album').classList.toggle('filled',s.count>0);
+  el('controls').hidden=!s.count;
+  const free=((s.maxBytes-s.usedBytes)/1048576).toFixed(1);
+  el('capacity').textContent='还可添加 '+(s.limit-s.count)+' 张 · 剩余 '+free+' MiB';
+  el('position').textContent=s.count?(s.index+1)+' / '+s.count:'';
+  el('mode').textContent=(s.shuffled?'随机':'顺序')+' · '+(s.auto?'每 '+s.seconds+' 秒':'已暂停')+(s.rotation?' · '+s.rotation+'°':'');
+  el('playLabel').textContent=s.auto?'暂停轮播':'自动轮播';
+  el('symbol').setAttribute('d',s.auto?'M3 2h4v12H3zM9 2h4v12H9z':'M3 1l12 7-12 7z');
+  el('play').dataset.act=s.auto?'pause':'play';
+  for(const button of document.querySelectorAll('.duration button')){
+    button.setAttribute('aria-pressed',button.dataset.act==='interval'+s.seconds)
+  }
+  el('shuffle').setAttribute('aria-checked',s.shuffled);
+  el('shuffle').dataset.act=s.shuffled?'ordered':'random';
+  el('loop').setAttribute('aria-checked',s.loop);
+  el('loop').dataset.act=s.loop?'once':'loop';
+  enable();
+  if(el('connection').textContent!=='已连接'){connection('已连接');say('')}
 }
-async function request(action,body,pin){
+async function request(action,body,pin,headers={}){
   const abort=new AbortController();
   const timer=setTimeout(()=>abort.abort(),body?25000:6000);
   try{
-    const res=await fetch('/'+action,{method:'POST',signal:abort.signal,headers:pin?{'X-Code':pin}:{'X-Session':key},body});
+    const res=await fetch('/'+action,{method:'POST',signal:abort.signal,credentials:'omit',redirect:'error',
+      headers:pin?{'X-Code':pin}:{'X-Session':key,...headers},body});
     if(!res.ok){
-      if(res.status===401){key='';connected(false)}
-      const msg={401:'会话已结束，请重新扫码。',403:'配对码有误，请核对电视上的数字。',409:'电视相册已满，请清空后再发送。',413:'照片太大，请尝试另一张。',415:'无法显示这张照片，请转为 JPEG。',429:'请稍等 30 秒再配对。',503:'电视正在接收照片，请稍后再试。'};
+      if(res.status===401||res.status===410)session('');
+      const msg={401:'会话已结束，请重新扫码。',403:'配对码有误，请核对电视上的数字。',409:'相册容量不足，请移除部分照片后再发送。',410:'电视已退出相册，请重新扫码。',412:'电视相册已变化，请核对当前照片后重试。',413:'照片太大，请尝试另一张。',415:'无法显示这张照片，请转为 JPEG。',429:'请稍等 30 秒再配对。',503:'电视正在接收照片，请稍后再试。'};
       throw new Error(msg[res.status]||'传送失败，请稍后重试。');
     }
     return action==='pair'?await res.text():await res.json();
@@ -111,33 +173,47 @@ async function request(action,body,pin){
   }finally{clearTimeout(timer)}
 }
 async function pair(pin){
-  say('正在连接…');
-  try{key=await request('pair',null,pin);connected(true);say('');await sync()}
-  catch(e){say(e.message)}
+  if(busy)return;
+  busy=true;say('正在连接…');
+  try{
+    session(await request('pair',null,pin));
+    el('pin').value='';say('');enable()
+  }catch(e){say(e.message)}
+  finally{busy=false;sync()}
 }
 el('pair').onsubmit=e=>{e.preventDefault();pair(el('pin').value)};
+function later(){
+  clearTimeout(timer);
+  if(key&&!document.hidden&&!busy)timer=setTimeout(sync,state?.auto?900:2000)
+}
 async function sync(){
   if(!key||busy||polling||document.hidden)return;
   polling=true;
   const v=version;
   try{
-    const state=await request('status');
-    if(v===version)render(state);
-    if(el('connection').textContent==='重新连接中'){connected(true);say('')}
+    const s=await request('status');
+    if(v===version)render(s)
   }catch(e){
-    if(key){el('connection').textContent='重新连接中';el('connection').classList.remove('ready')}
+    if(v!==version)return;
+    if(key)connection('重新连接中');
     say(e.message)
-  }finally{polling=false}
+  }finally{polling=false;later()}
 }
-setInterval(sync,2400);
-document.addEventListener('visibilitychange',sync);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else sync()});
 for(const button of document.querySelectorAll('[data-act]')){
   button.onclick=async()=>{
+    if(busy||!key||!state)return;
     const act=button.dataset.act;
-    if(act==='clear'&&!confirm('清空电视中的所有照片？'))return;
-    ++version;
-    try{render(await request(act));if(!busy)say('')}
-    catch(e){say(e.message)}
+    const current=state;
+    let syncSoon=false;
+    if(act==='clear'&&!confirm('清空电视中的所有照片？手机和电脑上的原图会保留。'))return;
+    if(act==='remove'&&!confirm('从电视相册移除当前第 '+(current.index+1)+' 张？原图会保留。'))return;
+    ++version;busy=true;enable();
+    try{
+      render(await request(act,null,null,{'X-Photo':current.photoId,'X-Revision':current.revision}));
+      say('')
+    }catch(e){say(e.message);syncSoon=true}
+    finally{busy=false;enable();if(syncSoon)sync();else later()}
   }
 }
 async function shrink(file){
@@ -158,30 +234,30 @@ async function shrink(file){
   }finally{URL.revokeObjectURL(url);canvas.width=canvas.height=1}
 }
 async function send(files){
-  if(!key||!files.length||busy)return;
-  busy=true;++version;el('select').disabled=el('clear').disabled=true;
+  if(!key||!state||!files.length||busy)return;
+  const batch=state.generation;
+  busy=sending=true;++version;enable();
   let sent=0,skipped=0;
   try{
     for(const file of files){
-      if(count>=40)throw new Error('已达到 40 张上限，请先清空相册。');
+      if(state.count>=state.limit)throw new Error('已达到 '+state.limit+' 张上限，请先移除部分照片。');
       say('正在发送 '+(sent+skipped+1)+' / '+files.length+'，请保持页面打开');
       let blob;
       try{blob=await shrink(file)}catch(e){if(files.length===1)throw e;skipped++;continue}
-      render(await request('photo',blob));sent++;
+      render(await request('photo',blob,null,{'X-Album':batch}));sent++;
     }
     say('已发送 '+sent+' 张'+(skipped?'，跳过 '+skipped+' 张无法读取的照片':''));
-  }catch(e){say(e.message)}
-  finally{
-    busy=false;el('select').disabled=el('clear').disabled=false;
-    el('pickLabel').textContent=count?'继续添加照片':'选择照片';
-    sync();
-  }
+  }catch(e){say((sent?'已发送 '+sent+' 张。':'')+e.message)}
+  finally{busy=sending=false;enable();sync()}
 }
 el('select').onclick=()=>el('files').click();
 el('files').onchange=e=>{const list=Array.from(e.target.files);e.target.value='';send(list)};
 document.ondragover=e=>e.preventDefault();
 document.ondrop=e=>{e.preventDefault();send(Array.from(e.dataTransfer.files))};
 if(/^\d{6}$/.test(code))pair(code);
+else{
+  try{const saved=sessionStorage.getItem(storageKey);if(saved){session(saved);enable();sync()}}catch{}
+}
 </script>
 </body>
 </html>

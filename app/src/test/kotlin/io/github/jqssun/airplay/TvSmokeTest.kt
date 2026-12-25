@@ -3,8 +3,11 @@ package io.github.jqssun.airplay
 import android.app.Application
 import android.os.Looper
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import io.github.jqssun.airplay.library.*
+import io.github.jqssun.airplay.photo.PhotoAlbum
+import io.github.jqssun.airplay.ui.PhotoViewer
 import io.github.jqssun.airplay.ui.LibraryBrowser
 import io.github.jqssun.airplay.ui.MovieMenu
 import io.github.jqssun.airplay.ui.RemoteLink
@@ -34,6 +37,65 @@ class TvSmokeTest {
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
 
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun albumControlsWorkWithRemoteAndRequireRemovalConfirmation() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val tv = controller.get()
+            val album = PhotoAlbum(1024 * 1024)
+            val jpeg = java.io.ByteArrayOutputStream().use { out ->
+                android.graphics.Bitmap.createBitmap(64, 40, android.graphics.Bitmap.Config.ARGB_8888)
+                    .compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                out.toByteArray()
+            }
+            repeat(3) { album.append(jpeg.clone(), 0) }
+            compose.runOnIdle {
+                tv.setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            PhotoViewer(album, album.slide.collectAsState().value)
+                        }
+                    }
+                }
+            }
+            fun key(button: Key) {
+                compose.onRoot().performKeyInput { pressKey(button) }
+                compose.waitForIdle()
+            }
+            fun select(label: String, button: Key) {
+                compose.onNodeWithText(label).assertIsFocused().performKeyInput { pressKey(button) }
+            }
+            key(Key.DirectionRight)
+            assertEquals(1, album.slide.value.index)
+            key(Key.DirectionCenter)
+            assertTrue(album.slide.value.auto)
+            key(Key.DirectionUp)
+            assertFalse(album.slide.value.auto)
+            select("切换间隔    5 秒", Key.DirectionCenter)
+            select("切换间隔    10 秒", Key.DirectionDown)
+            select("播放顺序    按添加顺序", Key.DirectionCenter)
+            select("播放顺序    随机", Key.DirectionDown)
+            select("播到最后    循环播放", Key.DirectionCenter)
+            select("播到最后    停在末张", Key.DirectionDown)
+            select("向右旋转 90°", Key.DirectionCenter)
+            assertEquals(90, album.slide.value.rotation)
+            select("向右旋转 90°", Key.DirectionDown)
+            select("移除当前照片", Key.DirectionCenter)
+            assertEquals(3, album.slide.value.count)
+            select("再按确认移除这张", Key.DirectionCenter)
+            compose.onNodeWithText("轮播设置").assertDoesNotExist()
+            assertEquals(2, album.slide.value.count)
+            assertEquals(0, album.slide.value.rotation)
+            key(Key.DirectionUp)
+            compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("轮播设置").assertDoesNotExist()
+            key(Key.DirectionRight)
+            assertEquals(1, album.slide.value.index)
+        } finally { controller.pause().stop().destroy() }
+    }
 
     @Test fun queueAndPlayerSettingsCanBeUsedWithDpad() {
         val app = RuntimeEnvironment.getApplication() as Application
