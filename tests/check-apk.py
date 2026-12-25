@@ -1,0 +1,32 @@
+"""Verify the signed universal package against the assets and prebuilt native runtime."""
+import hashlib
+import pathlib
+import re
+import struct
+import zipfile
+
+root = pathlib.Path(__file__).resolve().parent.parent
+apk = root / "dist/JingyuCast-1.0.0.apk"
+with zipfile.ZipFile(apk) as bundle:
+    assert bundle.testzip() is None
+    assert bundle.read("assets/album.html") == (root/"app/src/main/assets/album.html").read_bytes()
+    dex = b''.join(bundle.read(f) for f in bundle.namelist() if f.endswith(".dex"))
+    for cls in ("MainActivity", "service/AirPlayService", "bridge/NativeBridge", "photo/PhotoServer", "ui/HarborKt"):
+        assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex
+    assert not any(name.endswith(('.pem', '.jks', '.p12')) for name in bundle.namelist())
+    bridge = (root/"app/src/main/kotlin/io/github/jqssun/airplay/bridge/NativeBridge.kt").read_text()
+    methods = re.findall(r"external fun (\w+)\(", bridge)
+    assert len(methods)>15
+    for arch, machine in (("arm64-v8a", 183), ("armeabi-v7a", 40), ("x86_64", 62)):
+        for lib in ("libairplay_native.so", "libcrypto.so", "liboboe.so", "libc++_shared.so"):
+            data = bundle.read(f"lib/{arch}/{lib}")
+            assert data == (root/"app/src/main/jniLibs"/arch/lib).read_bytes()
+            assert data.startswith(b'\x7fELF') and struct.unpack_from('<H',data,18)[0] == machine
+        native = bundle.read(f"lib/{arch}/libairplay_native.so")
+        for method in methods:
+            assert method.encode() in dex, method
+            symbol = f"Java_io_github_jqssun_airplay_bridge_NativeBridge_{method}"
+            assert symbol.encode()+b'\0' in native, symbol
+        print(arch, "library integrity and",len(methods),"JNI entry points OK")
+assert (root/"dist/SHA256SUMS").read_text().startswith(hashlib.sha256(apk.read_bytes()).hexdigest())
+print("APK verified",apk.stat().st_size,"bytes")

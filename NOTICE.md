@@ -1,0 +1,29 @@
+# 来源与改动
+
+镜屿投屏 1.0.0，2026-12-25。发行许可证为 GPL-3.0，完整文本见 LICENSE。镜屿投屏独立开发和维护，与 Apple、小米和上游项目无官方关联。
+
+## 电视接收端
+
+- [jqssun/android-airplay-server v0.0.36](https://github.com/jqssun/android-airplay-server/tree/a46cca0a6a1274e9e33c0e750f0f1c1eb1d881ea)，GPLv3，作者为 jqssun 及贡献者。使用其 Kotlin 媒体接收、渲染、音视频控制、服务和 JNI 代码。原有版权归原作者。原项目亦致谢 [Next Player](https://github.com/anilbeesetti/nextplayer)。
+- 这个版本替换了电视首页、设置、音频布局、主题、图标和交互，调整了播放界面、连接处理、网络发现、默认画质和音频缓冲、服务启动及权限，增加了局域网相册和浏览器发送端。移除开机启动、悬浮权限、日志落盘、下载和多余依赖。保留底层 JNI 类名以匹配原生库。应用 ID 为 home.jingyu.cast。
+- `tools/prepare-native.sh` 从上游 v0.0.36 的官方 release APK 中只提取 JNI 库，核对下载 SHA-256 后使用，保留原始二进制文件。原生代码上游版本未修改。原生接收核心为 [UxPlay](https://github.com/FDH2/UxPlay)，依赖 libplist、OpenSSL、FFmpeg、Oboe 及 Android NDK libc++。上游的 CMake 配置与补丁在 app/src/main/cpp。该目录为原生构建参考，日常 Gradle 打包使用 jniLibs。
+- 对应源码归档随源码包放在 build/native-source。独立工作区亦可使用 `./tools/fetch-source.sh` 取得同一版本。原始依赖的许可与版权说明见各归档内 LICENSE、COPYING、NOTICE 等文件。若需直接编译原生库，可按下列步骤从上游同一提交重建，需要 Git、JDK 21、Android SDK 37.0、NDK 27.0.12077973 及 CMake 3.22.1。
+
+```sh
+git clone --depth 1 --branch v0.0.36 --recurse-submodules --shallow-submodules https://github.com/jqssun/android-airplay-server.git build/upstream
+(cd build/upstream && ./gradlew :app:assembleRelease)
+mkdir -p app/src/main/jniLibs
+for abi in armeabi-v7a arm64-v8a x86_64; do
+  mkdir -p "app/src/main/jniLibs/$abi"
+  for lib in airplay_native c++_shared oboe crypto; do
+    unzip -p build/upstream/app/build/outputs/apk/release/app-release-unsigned.apk "lib/$abi/lib$lib.so" > "app/src/main/jniLibs/$abi/lib$lib.so"
+  done
+done
+```
+
+## 其他依赖
+
+- AndroidX、Compose、Media3、Kotlin 和协程，Apache License 2.0。图标子集取自 [AndroidX Material Icons Extended 1.7.8](https://dl.google.com/dl/android/maven2/androidx/compose/material/material-icons-extended-android/1.7.8/material-icons-extended-android-1.7.8-sources.jar)，保留文件头信息。依赖版本详见 gradle/libs.versions.toml。
+- [ZXing core 3.5.3](https://github.com/zxing/zxing/tree/zxing-3.5.3)，Apache License 2.0，用于本地生成二维码。
+- [NanoHTTPD 2.3.1](https://github.com/NanoHttpd/nanohttpd/tree/nanohttpd-project-2.3.1)，BSD 3-Clause，用于临时 HTTP 会话。
+- 待机壁纸使用内置 imagegen 生成，原始提示词及资源路径见 docs/artwork.txt。电视应用的标志是独立矢量图形。

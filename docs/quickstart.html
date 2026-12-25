@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜屿投屏 · 使用指南</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#142945;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,rgba(5,19,49,.74),transparent 74%),url(../app/src/main/res/drawable-nodpi/bay.png) center 58%/cover;color:white;padding:34px 50px 40px}
+.brand{display:flex;gap:10px;align-items:center;font-size:18px;font-weight:bold;letter-spacing:.9px}
+h1{font-size:34px;line-height:1.35;margin:26px 0 8px;letter-spacing:1px}
+header p{color:#dbe8ff;margin:0;font-size:15px}
+main{padding:12px 50px 20px}
+h2{margin:20px 0 10px;font-size:21px}
+p{margin:5px 0 9px}
+ol{list-style:none;padding:0;margin:0;counter-reset:idx}
+li{counter-increment:idx;display:flex;gap:13px;margin:8px 0;align-items:baseline}
+li:before{content:counter(idx);background:#153c6e;color:#fff;display:block;border-radius:50%;padding:0 7px;font-size:13px;line-height:23px;box-sizing:border-box;flex:0 0 23px;padding:0;text-align:center}
+dl{display:grid;grid-template-columns:112px auto;line-height:1.6;margin:0}
+dd,dt{padding:9px 0;margin:0;border-top:1px solid #dce5f0}
+dt{font-weight:bold;color:#1c4b80}
+b{font-weight:600}
+aside{margin:15px 0 10px;background:#f0f5fb;padding:15px 20px 12px;border-radius:16px;font-size:14px}
+aside h2{margin:0 0 7px;font-size:18px}
+aside p{margin-bottom:5px}
+footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;padding-top:7px}
+@media screen and (max-width:600px){main,header{padding:22px}h1{font-size:27px}dl{display:block}dd{padding-top:0;border-top:none}dt{padding-bottom:4px}footer{flex-wrap:wrap}}
+</style>
+<header>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M10 26H6Q2 26 2 22V9Q2 5 6 5H30Q34 5 34 9V22Q34 26 30 26H26" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path fill="#ffbd87" d="M9 31L18 18L27 31Z"/><circle fill="#ffbd87" cx="22" cy="14" r="3"/></svg>镜屿投屏</div>
+<h1>把画面投到客厅电视</h1>
+<p>iPhone &nbsp; / &nbsp; Mac Pro &nbsp; / &nbsp; Mac mini</p>
+</header>
+<main>
+<h2>先在 Redmi 电视上准备好</h2>
+<ol>
+<li><span>把 <b>JingyuCast-1.0.0.apk</b> 复制到 U 盘，插到电视上，用文件管理器打开安装。需允许安装第三方应用的 Android 7.0 或更新版本。手机和 Mac 无需安装。</span></li>
+<li><span>打开「镜屿投屏」，按提示允许局域网访问。电视与发送设备接入同一个家庭网络。电视可接网线，手机连同一路由器的 Wi-Fi。</span></li>
+<li><span>等到绿色圆点亮起，记住屏幕上的名称，默认为<b>「客厅电视」</b>。连接时如果电视显示验证码，在 iPhone 或 Mac 上输入。</span></li>
+</ol>
+<h2>想投什么？</h2>
+<dl>
+<dt>iPhone 镜像</dt><dd>从右上角下拉打开控制中心，点「屏幕镜像」并选择电视。带主屏幕按钮的机型从底部上滑。结束时回到同一入口，点「停止镜像」。</dd>
+<dt>Mac 镜像</dt><dd>菜单栏 → 控制中心 → 屏幕镜像 → 客厅电视。可在同一入口断开。</dd>
+<dt>视频</dt><dd>在支持的播放器中选择「隔空播放」并点选电视。直投时可用遥控器控制进度和播放速度。找不到入口时可尝试镜像。</dd>
+<dt>音乐</dt><dd>在 iPhone 控制中心的播放卡片，或 Mac 控制中心的「声音」里选择电视。用原设备选歌，电视遥控器调音量。</dd>
+<dt>照片轮播</dt><dd>在电视首页打开「照片轮播」。iPhone 用相机扫码，Mac 用浏览器打开电视上的地址并输入 6 位配对码。多选照片后，左右键翻页，确认键开始或暂停轮播。按返回键清空并退出。相册通过 HTTP 传输，仅在可信家庭网络使用。</dd>
+</dl>
+<aside>
+<h2>找不到电视或播放卡顿</h2>
+<p><b>找不到设备</b>　避开访客网络和设备隔离。在电视「设置 → 连接诊断」里重新启动接收。</p>
+<p><b>画面卡顿</b>　首选网线或 5 GHz Wi-Fi，电视选「画质 → 省带宽」后重连。</p>
+<p><b>视频黑屏</b>　先用自录视频测试。受版权保护或限制投屏的内容请使用官方电视应用。</p>
+</aside>
+<footer><span>镜屿投屏　1.0.0</span><span>切换设备前，请先断开上一台设备。</span></footer>
+</main>
+</html>
