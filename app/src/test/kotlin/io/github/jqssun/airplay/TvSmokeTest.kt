@@ -27,6 +27,35 @@ class TvSmokeTest {
 
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test fun remoteOpensLibraryAndInvalidAddressesStayLocal() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            fun node(label: String) = compose.onNodeWithText(label, substring = true)
+            compose.onNodeWithText("启动接收").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+            for (label in listOf("照片轮播", "画质 ·")) {
+                node(label).assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+            }
+            node("家庭媒体库").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            node("连接并浏览").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+            node("请输入 Mac 的局域网").assertIsDisplayed()
+            node("Mac 地址").performTextReplacement("192.168.1.32")
+            node("共享名称，例如").performTextReplacement("旅行/../其他")
+            node("连接并浏览").performSemanticsAction(SemanticsActions.OnClick)
+            node("请输入共享名称").assertIsDisplayed()
+            node("共享名称，例如").performTextReplacement("旅行")
+            node("连接并浏览").performSemanticsAction(SemanticsActions.OnClick)
+            node("请输入有读取权限").assertIsDisplayed()
+            compose.runOnIdle { controller.get().onBackPressedDispatcher.onBackPressed() }
+            node("家庭媒体库").assertIsFocused()
+            node("照片轮播").assertExists()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun navigateDiagnosticsAndCalibration() {
         val app = RuntimeEnvironment.getApplication() as Application
         val prefs = app.getSharedPreferences(Prefs.NAME, 0)
@@ -129,7 +158,7 @@ class TvSmokeTest {
         try {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
             val tv = controller.get()
-            assertEquals("镜屿投屏", tv.getString(R.string.app_name))
+            assertEquals("镜屿投屏预览", tv.getString(R.string.app_name))
             assertFalse(tv.isFinishing)
             assertTrue(tv.window.decorView.isAttachedToWindow)
             controller.pause().stop().restart().start().resume().visible()

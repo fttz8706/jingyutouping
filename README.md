@@ -1,10 +1,21 @@
 # 镜屿投屏 · jingyutouping
 
-仓库最初使用「镜宇投屏」这个名称，电视安装后的应用名为「镜屿投屏」。
+当前分支为 **1.2.0-alpha1 家庭媒体库预览版**。日常使用请优先选择 [main 上的 1.1 稳定版](https://github.com/fttz8706/jingyutouping/tree/main)。
 
-[一页使用指南](docs/JingyuCast-Guide.pdf) · [测试记录与真机验收](docs/verification.md) · [音画校准视频（20 秒）](docs/JingyuCast-Sync.mp4) · [照片发送界面](docs/album-mobile.png)
+[家庭媒体库指南](docs/JingyuCast-Library.pdf) · [投屏使用指南](docs/JingyuCast-Guide.pdf) · [测试记录与真机验收](docs/verification.md) · [音画校准视频（20 秒）](docs/JingyuCast-Sync.mp4) · [照片发送界面](docs/album-mobile.png)
 
-把 Redmi 电视变成局域网内的 AirPlay 接收端。**只在电视上安装 APK**。iPhone、Mac Pro、Mac mini 使用控制中心或浏览器，不需要账号、云服务或一直开着另一台 Mac。
+把 Redmi 电视变成局域网内的 AirPlay 接收端。**只在电视上安装 APK**。iPhone、Mac Pro、Mac mini 使用控制中心或浏览器，使用原有投屏功能无需应用账号或云端中转。
+
+## 1.2 家庭媒体库预览
+
+安装 `JingyuCast-1.2.0-alpha1.apk` 后打开「镜屿投屏预览」。它有独立的应用 ID 和数据区，可与 1.1 共存，不沿用旧版设置和配对。请先在另一版本暂停接收或退出，避免两个接收器同时占用端口。
+
+1. 在 Mac mini 或 Mac Pro 上建立测试目录并放入一段普通 MP4。按 [Apple 文件共享指南](https://support.apple.com/zh-cn/guide/mac-help/mh17131/mac)添加该文件夹，给专用账户只读权限，在[共享选项](https://support.apple.com/zh-cn/guide/mac-help/mh14107/mac)中启用 SMB。Mac 在播放时需保持联网、唤醒。
+2. 在电视首页选「家庭媒体库」。输入 Mac 局域网 IPv4 地址、共享名称、Mac 账户短名称和密码。如 `192.168.1.20`、`家庭视频/旅行`。选择「连接并浏览」。仅支持家庭私网 IPv4 和默认 SMB 端口，不填 `smb://` 或磁盘绝对路径。
+3. 影片按名称自然排序。确认打开或暂停，左右跳转 15 秒，向下播放同一目录的下一集，返回退出播放。左侧可收藏一个目录、刷新、清除进度、打开或关闭自动连播。再次选择有记录的影片时可继续观看或从头播放。
+4. 地址与路径只在主动收藏后保存。账户与密码仅供当前连接，退出媒体库、切到后台或进入其他投屏模式后需要重新登录。使用 SMB 2/3 并要求签名，协议签名不等同于内容加密。请限于可信家庭网络，不要向公网开放共享服务。
+
+电视只读文件，不上传或改动 Mac 中的影片。浏览 MP4、M4V、MOV、MKV、WebM，实际解码能力取决于电视。单个目录最多检查 2,000 项（含隐藏项），超限后提示拆分并暂停自动连播。仅保留最近 100 条进度，使用账户、目录、文件名、长度和修改时间生成标识，文件变化后需刷新。相同大小和修改时间的同名替换文件不能可靠区分。手机遥控、手动编辑队列、外挂字幕和多音轨选择留待后续开发。详见[预览版验证记录](docs/library-verification.md)。
 
 ## 1.1.0 稳定性更新
 
@@ -13,12 +24,12 @@
 - **画质与校准**。遇到持续丢帧、音频缓冲不足或解码异常，镜像结束后首页可给出建议。选择「画质 → 省带宽」使用 720p H.264 兼容模式，关闭厂商专有低延迟优化。稳定时不会自行降画质。选「画质 → 音画校准」，用上方测试片作对照，圆点经过中线时应同时听到提示音。每次微调 25 毫秒，保存后重新连接。默认值为 250 毫秒，允许 0 到 1000 毫秒。该数值是接收端向发送端报告的延迟，发送端可能忽略它，不能调整直投视频或修复随时间增长的误差。
 - **设备切换**。镜像结束时释放上一会话的显示资源。限制专辑封面解码尺寸，隔离前一台设备的待执行音乐遥控请求。「暂停接收」会保留到下次手动启动，回到首页选择「启动接收」即可恢复。
 
-## 第一次使用
+## 第一次使用投屏功能
 
-已安装本项目 1.0.0 签名版的电视可以直接覆盖安装 1.1.0，不用卸载。调试包使用另一套签名。此仓库提供源码。已有 APK 可直接按下列步骤安装。从源码安装请先按[构建说明](#开发与来源)生成 `app-debug.apk`，再用它完成同样的步骤。
+稳定版 1.1.0 与预览版使用不同包名。调试包使用另一套签名。此仓库提供源码。已有 APK 可直接按下列步骤安装。从源码安装请先按[构建说明](#开发与来源)生成 `app-debug.apk`，再用它完成同样的步骤。
 
-1. 将 `JingyuCast-1.1.0.apk` 复制到 U 盘，在电视的文件管理器里打开安装。也可以用电视支持的本地安装方式。安装包适用于允许安装第三方应用的 Android 7.0 及以上电视，包含 32 位 ARM、64 位 ARM 和 x86-64。
-2. 打开「镜屿投屏」，将电视和手机、电脑接入同一个家庭网络。电视可以接网线。若系统询问附近设备或局域网权限，请允许。保持电视应用在前台。
+1. 将 `JingyuCast-1.2.0-alpha1.apk` 复制到 U 盘，在电视的文件管理器里打开安装。也可以用电视支持的本地安装方式。安装包适用于允许安装第三方应用的 Android 7.0 及以上电视，包含 32 位 ARM、64 位 ARM 和 x86-64。
+2. 打开「镜屿投屏预览」，将电视和手机、电脑接入同一个家庭网络。电视可以接网线。若系统询问附近设备或局域网权限，请允许。保持电视应用在前台。
 3. 看到绿色圆点和「已就绪，等待投屏」后，选择电视屏幕上的名称，默认为「客厅电视」。出现验证码时，在发起连接的手机或 Mac 上输入。附近有重名设备时，以电视实际显示的名称为准。
 
 ## 四种用法
@@ -65,6 +76,6 @@
 
 在安装了 Chromium 和 playwright-core 的环境中，完成 release 编译后设置 `CHROME` 为浏览器路径，运行 `tests/album.sh`。它在回环地址运行真实照片服务端，桌面测试采用 Java ImageIO 验证图片。更多验证步骤见 [验收清单](docs/verification.md)。
 
-基于 [android-airplay-server v0.0.36](https://github.com/jqssun/android-airplay-server/tree/v0.0.36) 及 [UxPlay](https://github.com/FDH2/UxPlay)。保留 JNI 命名空间，另用应用 ID `home.jingyu.cast`。改动与依赖见 [第三方说明](NOTICE.md)。应用按 [GPLv3](LICENSE) 发布。仓库初始化时的 [MIT 许可与版权声明](docs/licenses/initial-MIT.txt) 随初始内容保留。与 Apple、小米无隶属或认证关系。
+基于 [android-airplay-server v0.0.36](https://github.com/jqssun/android-airplay-server/tree/v0.0.36) 及 [UxPlay](https://github.com/FDH2/UxPlay)。保留 JNI 命名空间，预览版使用应用 ID `home.jingyu.cast.preview`。改动与依赖见 [第三方说明](NOTICE.md)。应用按 [GPLv3](LICENSE) 发布。仓库初始化时的 [MIT 许可与版权声明](docs/licenses/initial-MIT.txt) 随初始内容保留。与 Apple、小米无隶属或认证关系。
 
 相关操作说明见 [Apple 的 iPhone 隔空播放指南](https://support.apple.com/zh-cn/102661)、[Mac 隔空播放指南](https://support.apple.com/zh-cn/guide/mac-help/mchld7e543a0/mac) 和 [小米投屏指南](https://www.mi.com/service/box/wireless)。

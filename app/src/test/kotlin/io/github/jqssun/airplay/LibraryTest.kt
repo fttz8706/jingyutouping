@@ -1,0 +1,203 @@
+package io.github.jqssun.airplay
+
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceException
+import androidx.media3.datasource.DataSpec
+import androidx.media3.extractor.*
+import androidx.media3.extractor.mp4.Mp4Extractor
+import io.github.jqssun.airplay.library.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.EOFException
+
+class LibraryTest {
+    private val home = Folder.parse("192.168.2.88", "家庭视频")
+    private val video = Entry("第10集.mp4", false, 200, 300)
+
+    @Test fun onlyPrivateIPv4AndRelativeFolders() {
+        for (host in listOf("127.0.0.1", "1.2.3.4", "192.168.2.999", "172.32.1.1", "10.2.3",
+            "10.1.2.03", "user@10.0.0.1", "10.0.0.1:445")) {
+            assertThrows(IllegalArgumentException::class.java) { Folder.parse(host, "Movies") }
+        }
+        for (path in listOf("", ".", "..", "a/../x", "a//b", "/a", "a\\b", "smb://host/share", "a:stream")) {
+            assertThrows(IllegalArgumentException::class.java) { Folder.parse(home.host, path) }
+        }
+        val sub = Folder.parse("172.16.0.2", "旅行/2025/海边")
+        assertEquals("旅行", sub.share)
+        assertEquals("2025\\海边\\第10集.mp4", video.remotePath(sub))
+        assertEquals(home, home.child("家庭录像").parent())
+        assertNull(home.parent())
+    }
+
+    @Test fun naturalQueueDoesNotOpenOtherFilesOrWrap() {
+        val two = video.copy(name = "第2集.MP4")
+        val huge = video.copy(name = "第999999999999999999999999999集.mkv")
+        val folder = video.copy(name = "花絮", directory = true)
+        val list = listOf(huge, video, folder, two, video.copy(name = "资料.txt"), video.copy(size = 0))
+        val catalog = Catalog(list)
+        assertEquals(listOf(folder, two, video, huge), catalog.items)
+        assertNull(catalog.next(folder))
+        assertEquals(video, catalog.next(two))
+        assertNull(catalog.next(huge))
+        assertNull(Catalog(list, limited = true).next(video))
+    }
+
+    @Test fun resumeSeparatesFileVersionsAndLocations() {
+        val id = video.identity(home, "tv")
+        assertNotEquals(id, video.copy(modified = 400).identity(home, "tv"))
+        assertNotEquals(id, video.copy(size = 202).identity(home, "tv"))
+        assertNotEquals(id, video.identity(home.child("旧资料"), "tv"))
+        assertNotEquals(id, video.identity(home, "guest"))
+        assertNotEquals(id, video.identity(home.copy(host = "10.0.0.8"), "tv"))
+        assertEquals(0L, resumePoint(4000, 60000))
+        assertEquals(0L, resumePoint(6000, -1))
+        assertEquals(0L, resumePoint(58000, 60000))
+        assertEquals(9000L, resumePoint(9000, 20000))
+        assertEquals("1:01:01", clockTime(3661000))
+    }
+}
+
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LibraryMediaTest {
+    @Test fun media3FindsBothTracksAndSeeksOverSmb() {
+        val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
+        assumeTrue("No loopback fixture", port != null)
+        val folder = Folder.parse("192.168.1.1", "Share/家庭录像")
+        val library = SmbLibrary(requireNotNull(System.getenv("JINGYU_FIXTURE_USER")),
+            requireNotNull(System.getenv("JINGYU_FIXTURE_PASSWORD"))) {
+            client, _ -> client.connect("127.0.0.1", port!!)
+        }
+        library.use {
+            val entry = library.browse(folder).items.first()
+            val stream = MovieSource(entry.size) { library.reader(folder, entry) }
+            val spec = DataSpec(Uri.parse("jingyu://library/video.mp4"))
+            fun reopen(at: Long): DefaultExtractorInput {
+                stream.close()
+                stream.open(spec.subrange(at))
+                return DefaultExtractorInput(stream, at, entry.size)
+            }
+            val extractor = Mp4Extractor()
+            val tracks = mutableSetOf<Int>()
+            var timeline: SeekMap? = null
+            val holder = PositionHolder()
+            try {
+                extractor.init(object : ExtractorOutput {
+                    override fun track(id: Int, type: Int): TrackOutput {
+                        tracks += type
+                        return DiscardingTrackOutput()
+                    }
+                    override fun endTracks() = Unit
+                    override fun seekMap(seekMap: SeekMap) { timeline = seekMap }
+                })
+                var input = reopen(0)
+                var jumped = false
+                var finished = false
+                for (tick in 0..5000) {
+                    when (extractor.read(input, holder)) {
+                        Extractor.RESULT_SEEK -> input = reopen(holder.position)
+                        Extractor.RESULT_END_OF_INPUT -> { finished = true; break }
+                    }
+                    val map = timeline
+                    if (!jumped && map != null && tick >= 30) {
+                        assertTrue(map.isSeekable)
+                        assertTrue(map.durationUs in 19_900_000..20_100_000)
+                        val point = map.getSeekPoints(12_000_000).first
+                        assertTrue(point.position > 0)
+                        extractor.seek(point.position, point.timeUs)
+                        input = reopen(point.position)
+                        jumped = true
+                    }
+                }
+                assertTrue(jumped && finished)
+                assertTrue(tracks.containsAll(listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)))
+            } finally {
+                extractor.release()
+                stream.close()
+            }
+        }
+    }
+
+    @Test fun savedHistorySurvivesReopenAndStaysBounded() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = LibraryStore(app)
+        val favorite = Folder.parse("10.0.0.1", "Share/旅行")
+        store.favorite = favorite
+        assertFalse(store.autoplay)
+        store.autoplay = true
+        repeat(112) { store.record("film$it", 10000, 300000) }
+        val next = LibraryStore(app)
+        assertEquals(favorite, next.favorite)
+        assertTrue(next.autoplay)
+        assertEquals(100, app.getSharedPreferences("resume", 0).all.size)
+        assertEquals(10000L, next.point("film111"))
+        next.record("film111", 0, -1)
+        assertEquals(10000L, next.point("film111"))
+        next.clearHistory()
+        next.favorite = null
+        assertNull(store.favorite)
+        assertEquals(0L, store.point("film111"))
+        assertEquals(setOf("autoplay"), app.getSharedPreferences("library", 0).all.keys)
+    }
+
+    @Test fun media3ReadsOnlyRequestedRangesAndReleasesOnEverySeek() {
+        val original = ByteArray(300010) { it.toByte() }
+        var releases = 0
+        var reads = 0
+        val stream = MovieSource(original.size.toLong()) {
+            object : MediaReader {
+                override fun read(at: Long, buffer: ByteArray, count: Int): Int {
+                    reads++
+                    original.copyInto(buffer, 0, at.toInt(), at.toInt() + count)
+                    return count
+                }
+                override fun close() { releases++ }
+            }
+        }
+        val uri = Uri.parse("jingyu://library/video.mp4")
+        val buf = ByteArray(110)
+        val part = DataSpec.Builder().setUri(uri).setPosition(200).setLength(600).build()
+        assertEquals(600L, stream.open(part))
+        assertEquals(uri, stream.uri)
+        repeat(6) {
+            assertEquals(100, stream.read(buf, 5, 100))
+            assertArrayEquals(original.copyOfRange(200 + it * 100, 300 + it * 100), buf.copyOfRange(5,105))
+        }
+        assertEquals(1, reads)
+        assertEquals(C.RESULT_END_OF_INPUT, stream.read(buf, 0, 10))
+        stream.close()
+        assertNull(stream.uri)
+        assertEquals(9L, stream.open(DataSpec.Builder().setUri(uri).setPosition(300001).build()))
+        assertEquals(9, stream.read(buf, 0, 100))
+        stream.close()
+        stream.close()
+        assertEquals(2, releases)
+        assertThrows(DataSourceException::class.java) {
+            stream.open(DataSpec.Builder().setUri(uri).setPosition(300011).build())
+        }
+    }
+
+    @Test fun macDisconnectIsNotMistakenForEndOfEpisode() {
+        val stream = MovieSource(1024) {
+            object : MediaReader {
+                override fun read(at: Long, buffer: ByteArray, count: Int) = -1
+                override fun close() = Unit
+            }
+        }
+        stream.open(DataSpec(Uri.parse("jingyu://library/video.mp4")))
+        try {
+            assertThrows(EOFException::class.java) { stream.read(ByteArray(16), 0, 16) }
+        } finally {
+            stream.close()
+        }
+    }
+}

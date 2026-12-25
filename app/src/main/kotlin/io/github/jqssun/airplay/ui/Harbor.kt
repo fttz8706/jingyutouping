@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.util.Date
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, NAME, NETWORK, CHECK, SYNC }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, NAME, NETWORK, CHECK, SYNC, LIBRARY }
 private data class Link(val ip: String = "", val wired: Boolean = false)
 private fun network(context: Context): Link = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -94,7 +94,7 @@ fun CastButton(
             Text(title, color = fore, fontWeight = FontWeight.Medium, fontSize = 15.sp)
         } else {
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = fore)
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = fore, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, color = fore.copy(alpha = .73f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (trailing != null) Text(trailing, fontSize = 15.sp, color = if (focused) Ink else Apricot)
@@ -158,7 +158,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     }
     BackHandler(page != Page.HOME) { back() }
     LaunchedEffect(page, grant, running) {
-        if (page != Page.PHOTO && page != Page.CHECK) focus.requestFocusUntilLanded()
+        if (page != Page.PHOTO && page != Page.CHECK && page != Page.LIBRARY) focus.requestFocusUntilLanded()
+    }
+    if (page == Page.LIBRARY) {
+        LibraryScreen { back() }
+        return@TelevisionFrame
     }
     if (page == Page.CHECK) {
         LinkCheck(link.ip) { back() }
@@ -173,7 +177,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.mark), null, tint = Color.Unspecified, modifier = Modifier.size(33.dp))
             Spacer(Modifier.width(10.dp))
-            Text("镜屿投屏", fontSize = 19.sp, color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+            Text("镜屿投屏  /  预览", fontSize = 19.sp, color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             Spacer(Modifier.weight(1f))
             Icon(if (link.ip.isEmpty()) Icons.Rounded.WifiOff else if (link.wired) Icons.Rounded.Lan else Icons.Rounded.Wifi,
                 null, Modifier.size(19.dp), tint = Color.White)
@@ -217,6 +221,9 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             }
             CastButton("照片轮播", Icons.Rounded.PhotoLibrary, target(Page.PHOTO)) { open(Page.PHOTO) }
             CastButton("画质 · ${current.label}", Icons.Rounded.Tune, target(Page.QUALITY)) { open(Page.QUALITY) }
+            CastButton("家庭媒体库", Icons.Rounded.Movie, target(Page.LIBRARY)) {
+                if (grant) onLocalNetwork() else open(Page.LIBRARY)
+            }
             CastButton("设置", Icons.Rounded.Settings, target(Page.SETTINGS)) { open(Page.SETTINGS) }
         }
     }
@@ -288,7 +295,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.1   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.2 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.NAME -> {
                 var draft by remember { mutableStateOf(name) }

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./tools/fetch-source.sh
 mkdir -p dist
-archive="dist/JingyuCast-source-1.1.0.zip"
+archive="dist/JingyuCast-source-1.2.0-alpha1.zip"
 temp="build/JingyuCast-source-$$.zip"
 zip -qr -1 "$temp" LICENSE README.md NOTICE.md .gitignore app/src app/build.gradle.kts app/proguard-rules.pro build.gradle.kts settings.gradle.kts gradle.properties gradle gradlew gradlew.bat tools tests docs build/native-source -x '*/jniLibs/*' '*.pyc' '*.DS_Store'
 unzip -tq "$temp"

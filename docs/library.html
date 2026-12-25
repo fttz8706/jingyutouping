@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜屿投屏预览 · 家庭媒体库</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#142945;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,rgba(5,19,49,.74),transparent 74%),url(../app/src/main/res/drawable-nodpi/bay.png) center 58%/cover;color:white;padding:34px 50px 40px}
+.brand{display:flex;gap:10px;align-items:center;font-size:18px;font-weight:bold;letter-spacing:.9px}
+h1{font-size:34px;line-height:1.35;margin:23px 0 8px;letter-spacing:1px}
+header p{color:#dbe8ff;margin:0;font-size:15px}
+main{padding:12px 50px 20px}a{color:#265487;text-decoration:none}
+h2{margin:20px 0 10px;font-size:21px}
+p{margin:5px 0 9px}
+ol{list-style:none;padding:0;margin:0;counter-reset:idx}
+li{counter-increment:idx;display:flex;gap:13px;margin:8px 0;align-items:baseline}
+li:before{content:counter(idx);background:#153c6e;color:#fff;display:block;border-radius:50%;padding:0 7px;font-size:13px;line-height:23px;box-sizing:border-box;flex:0 0 23px;padding:0;text-align:center}
+dl{display:grid;grid-template-columns:112px auto;line-height:1.6;margin:0}
+dd,dt{padding:9px 0;margin:0;border-top:1px solid #dce5f0}
+dt{font-weight:bold;color:#1c4b80}
+b{font-weight:600}
+aside{margin:15px 0 10px;background:#f0f5fb;padding:15px 20px 12px;border-radius:16px;font-size:14px}
+aside h2{margin:0 0 7px;font-size:18px}
+aside p{margin-bottom:5px}
+footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;padding-top:7px}
+@media screen and (max-width:600px){main,header{padding:22px}h1{font-size:27px}dl{display:block}dd{padding-top:0;border-top:none}dt{padding-bottom:4px}footer{flex-wrap:wrap}}
+</style>
+<header>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M10 26H6Q2 26 2 22V9Q2 5 6 5H30Q34 5 34 9V22Q34 26 30 26H26" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path fill="#ffbd87" d="M9 31L18 18L27 31Z"/><circle fill="#ffbd87" cx="22" cy="14" r="3"/></svg>镜屿投屏</div>
+<h1>从 Mac 直接播放家庭影片</h1>
+<p>家庭媒体库 &nbsp; / &nbsp; Mac mini 或 Mac Pro &nbsp; / &nbsp; Redmi 电视</p>
+</header>
+<main>
+<h2>在 Mac 上共享影片</h2>
+<ol>
+<li><span>新建一个<b>家庭视频</b>文件夹，放入普通 MP4 试播。Mac 和电视连到同一家庭网络，播放期间请让 Mac 保持唤醒。</span></li>
+<li><span>打开<b>系统设置 → 通用 → 共享 → 文件共享</b>，点详情，添加这个文件夹。建议添加专用账户，权限选<b>只读</b>，检查其他账户的访问权限。</span></li>
+<li><span>在「选项」中开启 SMB 文件共享并允许该账户连接。记下 Mac 的局域网 IPv4 地址和共享名称。可在「网络」的连接详情中查看 IP 地址。</span></li>
+</ol>
+<h2>在电视上连接</h2>
+<p>安装 <b>JingyuCast-1.2.0-alpha1.apk</b>，打开「镜屿投屏预览 → 家庭媒体库」。原来的 1.1 可保留。先退出其他接收应用，避免端口冲突。</p>
+<dl>
+<dt>Mac 地址</dt><dd>填写实际地址，例如 <b>192.168.1.20</b>。不加 smb:// 或端口。</dd>
+<dt>共享名称</dt><dd>填写 <b>家庭视频</b> 或 <b>家庭视频/旅行</b>。用共享名，不填 Mac 磁盘路径。</dd>
+<dt>账户和密码</dt><dd>在电视输入专用账户的短名称和密码，选择「连接并浏览」。收藏目录只保存地址与路径，退出后下次连接需重新登录。</dd>
+</dl>
+<h2>遥控器操作</h2>
+<p>上下选片，确认键播放或暂停，左右跳转 15 秒，向下播放下一集，返回键退出播放。再次打开有记录的影片，可选「继续观看」或「从头播放」。</p>
+<aside>
+<h2>连接或播放失败时</h2>
+<p>检查地址是否变化、Mac 是否休眠、共享名和账户权限。文件有变更时先刷新目录。尝试 H.264 视频和 AAC 音轨的 MP4，画质设置只影响镜像。</p>
+<p>仅在可信家庭网络中使用。预览版尚未在 Redmi 与 macOS 上联合实测。</p>
+</aside>
+<footer><span>镜屿投屏　1.2 预览</span><a href="https://support.apple.com/zh-cn/guide/mac-help/mh14107/mac">Apple 文件共享说明 ↗</a></footer>
+</main>
+</html>
