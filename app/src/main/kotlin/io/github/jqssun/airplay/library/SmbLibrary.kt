@@ -88,8 +88,27 @@ internal class SmbLibrary(
         }
     }
 
-    fun reader(folder: Folder, entry: Entry): MediaReader = open(folder) { client, share ->
+    fun reader(folder: Folder, entry: Entry): MediaReader {
         require(entry.isVideo)
+        return openReader(folder, entry)
+    }
+
+    fun subtitles(folder: Folder, entry: Entry): Subtitles? {
+        if (entry.directory || entry.extension != "srt" || entry.size !in 1L..Subtitles.MAX_BYTES.toLong()) return null
+        val bytes = ByteArray(entry.size.toInt())
+        openReader(folder, entry).use { source ->
+            val chunk = ByteArray(64 * 1024)
+            var at = 0
+            while (at < bytes.size) {
+                val count = source.read(at.toLong(), chunk, minOf(bytes.size - at, chunk.size))
+                chunk.copyInto(bytes, at, 0, count)
+                at += count
+            }
+        }
+        return Subtitles.parse(bytes)
+    }
+
+    private fun openReader(folder: Folder, entry: Entry): MediaReader = open(folder) { client, share ->
         val file = share.openFile(entry.remotePath(folder),
             setOf(AccessMask.FILE_READ_DATA, AccessMask.FILE_READ_ATTRIBUTES),
             null, SMB2ShareAccess.ALL, FILE_OPEN, null)

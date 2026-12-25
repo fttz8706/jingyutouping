@@ -24,6 +24,10 @@ class LibraryLoopbackTest {
             val videos = it.browse(folder)
             assertEquals(listOf("第2集.mp4", "第10集.mp4"), videos.items.map { item -> item.name })
             val movie = videos.items.first()
+            val captions = library.subtitles(folder, requireNotNull(videos.sidecar(movie)))
+            assertTrue(captions?.at(500)?.contains("外挂字幕测试") == true)
+            assertTrue(captions?.at(13000)?.contains("向左跳转") == true)
+            assertNull(videos.sidecar(videos.items.last()))
             assertEquals(original.size.toLong(), movie.size)
             library.reader(folder, movie).use { source ->
                 val buf = ByteArray(128 * 1024)

@@ -4,7 +4,7 @@ package io.github.jqssun.airplay.library
 import android.content.Context
 import androidx.core.content.edit
 
-/** Only the explicitly pinned location, autoplay preference and bounded, opaque resume records. */
+/** Only explicit preferences and bounded, opaque resume records. */
 internal class LibraryStore(context: Context) {
     private val settings = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val history = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
@@ -23,6 +23,14 @@ internal class LibraryStore(context: Context) {
     var autoplay: Boolean
         get() = settings.getBoolean("autoplay", false)
         set(value) = settings.edit { putBoolean("autoplay", value) }
+
+    var subtitleSize: Int
+        get() = settings.getInt("subtitleSize", 1).coerceIn(0, 2)
+        set(value) = settings.edit { putInt("subtitleSize", value.coerceIn(0, 2)) }
+
+    var subtitleBackground: Boolean
+        get() = settings.getBoolean("subtitleBackground", true)
+        set(value) = settings.edit { putBoolean("subtitleBackground", value) }
 
     fun point(id: String): Long =
         history.getString(id, null)?.substringAfter(':')?.toLongOrNull()?.coerceAtLeast(0) ?: 0L

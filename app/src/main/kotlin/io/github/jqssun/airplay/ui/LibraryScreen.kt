@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -38,7 +39,7 @@ import io.github.jqssun.airplay.ui.theme.Mist
 import kotlinx.coroutines.*
 
 @Composable
-internal fun LibraryScreen(leave: () -> Unit) {
+internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember { LibraryStore(context.applicationContext) }
@@ -52,11 +53,16 @@ internal fun LibraryScreen(leave: () -> Unit) {
     var movie by remember { mutableStateOf<Entry?>(null) }
     var selection by remember { mutableStateOf<String?>(null) }
 
+    var queue by remember { mutableStateOf(MovieQueue()) }
+    var queueOnly by remember { mutableStateOf(false) }
+
     val session = library
     val folder = current
     val catalog = listing
     val playing = movie
     fun go(next: Folder, highlight: String? = null) {
+        if (next != current) queue = MovieQueue()
+        queueOnly = false
         movie = null
         selection = highlight
         listing = null
@@ -67,6 +73,8 @@ internal fun LibraryScreen(leave: () -> Unit) {
     fun disconnect() {
         movie = null
         library = null
+        queue = MovieQueue()
+        queueOnly = false
         listing = null
         issue = null
     }
@@ -77,6 +85,7 @@ internal fun LibraryScreen(leave: () -> Unit) {
     BackHandler {
         when {
             playing != null -> movie = null
+            queueOnly -> queueOnly = false
             session == null -> leave()
             catalog == null -> disconnect()
             else -> up()
@@ -94,7 +103,9 @@ internal fun LibraryScreen(leave: () -> Unit) {
     LaunchedEffect(session, folder, refresh) {
         if (session == null || folder == null) return@LaunchedEffect
         try {
-            listing = withContext(Dispatchers.IO) { session.browse(folder) }
+            val result = withContext(Dispatchers.IO) { session.browse(folder) }
+            queue = queue.reconcile(result)
+            listing = result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -104,9 +115,10 @@ internal fun LibraryScreen(leave: () -> Unit) {
         }
     }
     if (session != null && folder != null && catalog != null && playing != null) {
-        val next = catalog.next(playing)
+        val remote = rememberMovieRemote(ip)
+        val next = queue.next(playing, catalog)
         key(playing) {
-            LibraryMovie(session, folder, playing, store, next != null) { ended, skip ->
+            LibraryMovie(session, folder, playing, store, next != null, catalog.sidecar(playing), remote) { ended, skip ->
                 movie = if (skip || ended && autoplay) next else null
                 selection = movie?.name ?: playing.name
             }
@@ -139,7 +151,14 @@ internal fun LibraryScreen(leave: () -> Unit) {
                     }
                 }
             }
-            else -> LibraryBrowser(folder, catalog, store, session.account, selection, autoplay, favorite == folder,
+            else -> key(queueOnly) {
+                LibraryBrowser(folder, catalog, store, session.account, selection, autoplay, favorite == folder,
+                queue, queueOnly,
+                onQueue = {
+                    queue = it
+                    if (it.entries.isEmpty()) queueOnly = false
+                },
+                onShowQueue = { queueOnly = !queueOnly },
                 onOpen = { if (it.directory) go(folder.child(it.name)) else movie = it },
                 onPin = {
                     favorite = if (favorite == folder) null else folder
@@ -147,6 +166,7 @@ internal fun LibraryScreen(leave: () -> Unit) {
                 },
                 onAutoplay = { autoplay = !autoplay; store.autoplay = autoplay },
                 onRefresh = { go(folder, selection) }, onUp = ::up, onClose = ::disconnect)
+            }
         }
     }
 }
@@ -220,30 +240,43 @@ private fun ShareForm(
 }
 
 @Composable
-private fun LibraryBrowser(
+internal fun LibraryBrowser(
     folder: Folder, catalog: Catalog, store: LibraryStore, account: String,
     selection: String?, autoplay: Boolean, pinned: Boolean,
+    queue: MovieQueue, queueOnly: Boolean, onQueue: (MovieQueue) -> Unit, onShowQueue: () -> Unit,
     onOpen: (Entry) -> Unit, onPin: () -> Unit, onAutoplay: () -> Unit,
     onRefresh: () -> Unit, onUp: () -> Unit, onClose: () -> Unit
 ) {
     val target = remember { FocusRequester() }
-    val index = remember(catalog, selection) { catalog.items.indexOfFirst { it.name == selection }.coerceAtLeast(0) }
+    val entries = if (queueOnly) queue.entries else catalog.items
+    val index = remember(catalog, selection) { entries.indexOfFirst { it.name == selection }.coerceAtLeast(0) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        if (notice != null) { delay(2200); notice = null }
+    }
     val scroll = rememberLazyListState(index)
     var confirm by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(catalog) { target.requestFocusUntilLanded() }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(34.dp)) {
-        Column(Modifier.width(250.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(250.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("家庭媒体库", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
             Text(folder.host, color = Mist, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
-            if (folder.parent() != null) CastButton("上级目录", Icons.Rounded.ChevronRight,
+            CastButton(if (queueOnly) "返回影片目录" else "播放队列  ·  ${queue.entries.size}",
+                Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
+                if (queue.entries.isEmpty()) notice = "先选中影片，按右键加入队列" else onShowQueue()
+            }
+            if (queueOnly) CastButton("清空队列", Icons.Rounded.Remove, Modifier.fillMaxWidth()) {
+                onQueue(MovieQueue())
+            }
+            if (!queueOnly && folder.parent() != null) CastButton("上级目录", Icons.Rounded.ChevronRight,
                 Modifier.fillMaxWidth(), onClick = onUp)
-            CastButton(if (pinned) "取消本目录收藏" else "收藏本目录", Icons.Rounded.Star,
+            if (!queueOnly) CastButton(if (pinned) "取消本目录收藏" else "收藏本目录", Icons.Rounded.Star,
                 Modifier.fillMaxWidth(), onClick = onPin)
             CastButton(if (autoplay) "自动连播  ·  开" else "自动连播  ·  关", Icons.Rounded.PlayArrow,
                 Modifier.fillMaxWidth(), onClick = onAutoplay)
-            CastButton("刷新目录", Icons.Rounded.Refresh, Modifier.fillMaxWidth()
+            if (!queueOnly) CastButton("刷新目录", Icons.Rounded.Refresh, Modifier.fillMaxWidth()
                 .thenIf(catalog.items.isEmpty()) { focusRequester(target) }, onClick = onRefresh)
             CastButton(if (confirm) "确认清除全部进度" else "清除观看进度", Icons.Rounded.Remove,
                 Modifier.fillMaxWidth()) {
@@ -253,21 +286,37 @@ private fun LibraryBrowser(
             CastButton("断开连接", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(), onClick = onClose)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(folder.label, color = Apricot, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (catalog.limited) "已达目录上限，仅显示部分内容。请拆分目录，连播已暂停。"
-                else "${catalog.items.size} 项    ·    按名称排序    ·    确认键打开",
+            Text(if (queueOnly) "播放队列  ·  按加入顺序" else folder.label, color = Apricot, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(notice ?: when {
+                queueOnly -> "确认键播放    ·    右键移出    ·    返回键查看目录"
+                catalog.limited -> "目录过大，已暂停默认连播。按右键可手动排队。"
+                else -> "${entries.size} 项    ·    确认键打开    ·    右键加入或移出队列"
+            },
                 color = Mist, fontSize = 14.sp)
             if (catalog.items.isEmpty()) {
                 Spacer(Modifier.height(72.dp))
                 Note("此目录没有可播放的影片。可浏览 MP4、M4V、MOV、MKV 和 WebM 文件。")
             }
             LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(catalog.items) { i, item ->
+                itemsIndexed(entries) { i, item ->
                     val saved = remember(item, revision) {
                         if (item.directory) 0L else store.point(item.identity(folder, account))
                     }
                     CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
-                        Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) },
+                        Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
+                            .onPreviewKeyEvent { event ->
+                                if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                                    val updated = queue.toggle(item)
+                                    if (updated == queue) notice = "队列已满，最多 100 部"
+                                    else {
+                                        notice = if (item in updated.entries) "已加入队列" else "已移出队列"
+                                        onQueue(updated)
+                                    }
+                                }
+                                true
+                            },
+                        trailing = queue.entries.indexOf(item).takeIf { it >= 0 }?.let { "队列 ${it + 1}" },
                         detail = when {
                             item.directory -> "文件夹"
                             saved > 0 -> "继续观看    ${clockTime(saved)}"

@@ -26,6 +26,15 @@ aside h2{margin:0 0 7px;font-size:18px}
 aside p{margin-bottom:5px}
 footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;padding-top:7px}
 @media screen and (max-width:600px){main,header{padding:22px}h1{font-size:27px}dl{display:block}dd{padding-top:0;border-top:none}dt{padding-bottom:4px}footer{flex-wrap:wrap}}
+.second{break-before:page;padding:42px 50px 24px}
+.kicker{color:#27608b;letter-spacing:1px;font-weight:bold;font-size:14px}
+.second h1{margin:8px 0 22px;font-size:31px}
+.tour{display:grid;grid-template-columns:257px auto;gap:34px;align-items:center}
+.tour img{width:100%;border-radius:22px}
+.tour h2{margin:0 0 8px;font-size:19px}
+.tour p{margin:6px 0 20px}
+.tour p:last-child{margin-bottom:0}
+@media screen and (max-width:600px){.second{padding:22px}.tour{display:block}.tour img{max-width:256px;margin:0 0 18px}}
 </style>
 <header>
 <div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M10 26H6Q2 26 2 22V9Q2 5 6 5H30Q34 5 34 9V22Q34 26 30 26H26" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path fill="#ffbd87" d="M9 31L18 18L27 31Z"/><circle fill="#ffbd87" cx="22" cy="14" r="3"/></svg>镜屿投屏</div>
@@ -40,19 +49,47 @@ footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;p
 <li><span>在「选项」中开启 SMB 文件共享并允许该账户连接。记下 Mac 的局域网 IPv4 地址和共享名称。可在「网络」的连接详情中查看 IP 地址。</span></li>
 </ol>
 <h2>在电视上连接</h2>
-<p>安装 <b>JingyuCast-1.2.0-alpha1.apk</b>，打开「镜屿投屏预览 → 家庭媒体库」。原来的 1.1 可保留。先退出其他接收应用，避免端口冲突。</p>
+<p>安装 <b>JingyuCast-1.2.0-alpha2.apk</b>，打开「镜屿投屏预览 → 家庭媒体库」。原来的 1.1 可保留。先退出其他接收应用，避免端口冲突。</p>
 <dl>
 <dt>Mac 地址</dt><dd>填写实际地址，例如 <b>192.168.1.20</b>。不加 smb:// 或端口。</dd>
 <dt>共享名称</dt><dd>填写 <b>家庭视频</b> 或 <b>家庭视频/旅行</b>。用共享名，不填 Mac 磁盘路径。</dd>
 <dt>账户和密码</dt><dd>在电视输入专用账户的短名称和密码，选择「连接并浏览」。收藏目录只保存地址与路径，退出后下次连接需重新登录。</dd>
 </dl>
 <h2>遥控器操作</h2>
-<p>上下选片，确认键播放或暂停，左右跳转 15 秒，向下播放下一集，返回键退出播放。再次打开有记录的影片，可选「继续观看」或「从头播放」。</p>
+<p>上下选片，确认键播放或暂停，左右跳转 15 秒，向下播放下一集，向上打开播放设置，返回键退出播放。再次打开有记录的影片，可选「继续观看」或「从头播放」。</p>
 <aside>
 <h2>连接或播放失败时</h2>
 <p>检查地址是否变化、Mac 是否休眠、共享名和账户权限。文件有变更时先刷新目录。尝试 H.264 视频和 AAC 音轨的 MP4，画质设置只影响镜像。</p>
 <p>仅在可信家庭网络中使用。预览版尚未在 Redmi 与 macOS 上联合实测。</p>
 </aside>
-<footer><span>镜屿投屏　1.2 预览</span><a href="https://support.apple.com/zh-cn/guide/mac-help/mh14107/mac">Apple 文件共享说明 ↗</a></footer>
+<footer><span>镜屿投屏　1.2 预览 2　　1 / 2</span><a href="https://support.apple.com/zh-cn/guide/mac-help/mh14107/mac">Apple 文件共享说明 ↗</a></footer>
 </main>
+<section class="second">
+<div class="kicker">家庭媒体库　 /　 播放设置</div>
+<h1>手机遥控、字幕与播放队列</h1>
+<div class="tour">
+<img src="remote-mobile.png" alt="手机播放遥控界面示例">
+<div>
+<h2>用 iPhone 遥控电视</h2>
+<p>开始播放后，按电视遥控器<b>上键</b>，选择<b>开启手机遥控</b>。用 iPhone 相机扫电视上的二维码。出现「已连接」后，按电视返回键收起设置。</p>
+<p>在手机浏览器暂停、播放、前后跳转 15 秒，或拖动进度条。下方可以切换音轨、切换字幕或播放下一集。</p>
+<h2>切换声音和字幕</h2>
+<p>电视播放设置里选「音轨」或「字幕」，按确认键循环切换。可调字幕大小和背景。只有播放器支持的轨道会列出。</p>
+<p>外挂字幕请与影片放在同一目录，例如 <b>海边.mp4</b> 和 <b>海边.srt</b>。推荐 UTF-8 编码，字幕文件上限为 1 MiB。</p>
+<h2>结束遥控</h2>
+<p>手机点「断开遥控」或在电视关闭遥控。退回目录也会断开。二维码有效期两分钟，只能配对一次。重新配对请在电视上再次开启。</p>
+</div>
+</div>
+<h2>按自己的顺序看</h2>
+<dl>
+<dt>选片时</dt><dd>选中影片按右键加入队列，再按一次移出。左侧「播放队列」显示加入顺序。最多 100 部，切换目录或断开共享后清空。</dd>
+<dt>播放时</dt><dd>从队列选片后，向下跳到队列下一部。要播完自动切换，请提前打开「自动连播」。默认关闭。</dd>
+</dl>
+<aside>
+<h2>用测试片快速检查</h2>
+<p>把测试包解压到共享目录。第 2 集用同名外挂字幕，第 10 集带内嵌字幕。第 10 集每次响一声，切到第二条音轨后每次响两声。</p>
+<p>遥控页经局域网 HTTP 连接，只在可信家庭网络中使用。请勿分享配对二维码。</p>
+</aside>
+<footer><span>镜屿投屏　1.2 预览 2　　2 / 2</span><span>手机界面为测试示例</span></footer>
+</section>
 </html>

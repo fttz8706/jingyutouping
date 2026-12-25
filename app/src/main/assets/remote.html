@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a162b">
+<title>镜屿投屏 · 影片遥控</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#0a162b;--muted:#abbaD1;--accent:#ffc998;--teal:#88e1c5;--line:#ffffff19}
+body{margin:0;background:radial-gradient(ellipse at 70% 18%,#182f50,transparent 58%),var(--ink);min-height:100vh;min-height:100svh;color:#f3f7ff;font:16px/1.45 -apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
+main{max-width:470px;margin:auto;padding:calc(24px + env(safe-area-inset-top)) 24px calc(22px + env(safe-area-inset-bottom))}
+header,.row,.actions,.time,.tag,.brand{display:flex;align-items:center}
+header,.row,.time{justify-content:space-between}
+.brand{gap:10px;font-weight:650;letter-spacing:.4px}
+.brand svg{width:30px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.45;cursor:auto}
+button:enabled:active{transform:scale(.96)}
+#quit{font-size:14px;min-height:40px;padding:0 2px 0 18px;color:#d0dcee}
+.cover{position:relative;overflow:hidden;border-radius:22px;margin:22px 0 26px;background:#122749}
+.cover>svg{display:block;width:100%;height:clamp(125px,21vh,205px)}
+.tag{position:absolute;top:16px;left:16px;padding:7px 12px;font-size:12px;border-radius:25px;background:#081427b8;gap:7px}
+.tag:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.linked .tag:before{background:var(--teal)}
+#status{font-size:14px;color:var(--accent);margin-bottom:6px}
+h1{font-size:24px;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0;font-weight:600}
+#seek{display:block;width:100%;margin:14px 0 0;height:34px;background:transparent;cursor:pointer;appearance:none;-webkit-appearance:none;--value:0%}
+#seek::-webkit-slider-runnable-track{height:5px;border-radius:4px;background:linear-gradient(to right,var(--accent) var(--value),#465975 var(--value))}
+#seek::-webkit-slider-thumb{-webkit-appearance:none;background:var(--accent);width:16px;height:16px;border-radius:50%;margin-top:-5.5px;box-shadow:0 2px 8px #080e1d88}
+#seek::-moz-range-track{height:5px;border-radius:4px;background:linear-gradient(to right,var(--accent) var(--value),#465975 var(--value))}
+#seek::-moz-range-thumb{background:var(--accent);border:none;border-radius:50%}
+.time{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.actions{justify-content:space-evenly;gap:14px;margin:12px 0 26px}
+.actions button{display:grid;place-items:center;width:60px;height:60px}
+.actions svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#toggle{border-radius:50%;width:76px;height:76px;color:#16243a;background:var(--accent);box-shadow:0 8px 32px #f8bb851c}
+#toggle svg{fill:currentColor;stroke:none}
+.options{background:#ffffff09;border:1px solid var(--line);border-radius:20px;padding:0 18px}
+.row{height:60px;gap:14px;text-align:left;width:100%;white-space:nowrap;font-size:15px}
+.row+button{border-top:1px solid var(--line)}
+.row span{margin-left:auto;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:14px}
+.row svg{width:21px;height:21px;flex:none;fill:none;stroke:#dce6f6;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.row:after{content:"";width:7px;height:7px;border:solid #acbcd0;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
+footer{font-size:12px;color:#99acc7;text-align:center;margin-top:22px}
+#tip{font-size:14px;color:var(--muted);margin:16px 0 32px}
+[hidden]{display:none!important}
+@media(max-height:740px){main{padding-top:12px}.cover{margin:12px 0 16px}.cover>svg{height:120px}.actions{margin:8px 0 18px}.row{height:53px}footer{margin-top:12px}}
+</style>
+<main>
+<header><div class="brand"><svg viewBox="0 0 36 32" fill="none"><path d="M9 24H6Q2 24 2 20V7Q2 3 6 3H30Q34 3 34 7V20Q34 24 30 24H27" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/><path d="M18 15L9 29H27Z" fill="#ffc998"/><circle cx="18" cy="10" r="2.5" fill="#ffc998"/></svg>镜屿投屏</div><button id="quit" hidden>断开遥控</button></header>
+<div class="cover">
+<svg viewBox="0 0 400 205" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#1e4674"/><stop offset=".51" stop-color="#a7829d"/><stop offset=".67" stop-color="#ffb880"/><stop offset=".68" stop-color="#7687a0"/><stop offset="1" stop-color="#193f64"/></linearGradient>
+<linearGradient id="light"><stop stop-color="#fff3cf" stop-opacity="0"/><stop offset="1" stop-color="#ffe7a4" stop-opacity=".7"/></linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0h400v205H0z"/>
+<circle cx="153" cy="113" r="22" fill="#ffe8b0"/>
+<path fill="#645e82" d="M0 88l36 16 12-2 40 19 19 2 28 13 33 4H0z"/>
+<path fill="#353f61" d="M0 111l18-2 19 11 15 1 37 18H0z"/>
+<path fill="#1c3a5d" d="M0 126l13-3 33 12 15 1 19 8H0z"/>
+<path d="M130 141h50m-40 5h30m-48 7h34m8 0h16m-50 8h39m-43 7h47m-37 9h17m9-1h21m-62 8h28" stroke="#ffd395" stroke-linecap="round" stroke-width="2" opacity=".66"/>
+<path d="M11 157h76m-25-7h33m121-7h42m-67 14h52M51 182h60m-92 10h40m68 4h54" stroke="#e7c2b2" opacity=".44"/>
+<path d="M94 69l190 4v4L94 99Z" fill="url(#light)"/>
+<path fill="#203653" d="M182 164l23-9 17-4 13-10 15-3 10-14 19-4 18-6 22 7 17-9 18 2 25-17 21 2v106H177z"/>
+<path d="M276 124l6-40h11l6 38z" fill="#e6c6ad"/><path d="M292 84l7 38-10 2 1-40" fill="#9e7b77"/>
+<path fill="#182f50" d="M277 80h21v5h-21zM277 69l10-9 11 9zM285 110h4v12h-4zM285 92h3v6h-3z"/>
+<path fill="#ffdf8c" stroke="#293348" stroke-width="2" d="M281 69h13v11h-13z"/>
+<path d="M287 54v8m0 7v11m-11-4v7m23-7v7" stroke="#26314b" stroke-width="1.5"/>
+<path d="M249 132v-13h18v13z" fill="#eeb996"/><path d="M244 121l13-11 14 11z" fill="#924e50"/>
+<path fill="#122b49" d="M177 183l62-21 26-23 45-9 26-5 16-24 13 4 11-14 13 8 11-6v112H0v-2l102-3z"/>
+<path fill="#0b2039" d="M400 109l-50 21-42 9-27 27-38 7-55 32h212z"/>
+<path d="M214 76l6 4 5-5m-17 13 5 3 4-3" stroke="#343755" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
+<div class="tag" id="device">等待连接</div>
+</div>
+<div id="status" role="status">正在连接电视</div>
+<h1 id="title">影片遥控</h1>
+<p id="tip">请在电视和手机上连接同一家庭网络。</p>
+<section id="controls" hidden>
+<input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="播放位置">
+<div class="time"><span id="current">00:00</span><span id="duration">00:00</span></div>
+<div class="actions">
+<button data-command="back" aria-label="后退 15 秒"><svg viewBox="0 0 36 36"><path d="M11 4L5 10l6 6M5 10h13a12 12 0 1 1-11 17"/><path d="M12 20l3-2v9m10-9h-5v4q6-1 5 2.5Q25 28 20 27"/></svg></button>
+<button id="toggle" aria-label="播放"><svg viewBox="0 0 36 36"><path id="symbol" d="M10 6l19 12-19 12z"/></svg></button>
+<button data-command="forward" aria-label="前进 15 秒"><svg viewBox="0 0 36 36"><path d="M25 4l6 6-6 6M31 10H18a12 12 0 1 0 11 17"/><path d="M10 20l3-2v9m10-9h-5v4q6-1 5 2.5Q23 28 18 27"/></svg></button>
+</div>
+<div class="options">
+<button class="row" data-command="audio"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6"/></svg>切换音轨<span id="audio"></span></button>
+<button class="row" data-command="subtitle"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h3m4 0h5M6 16h7m3 0h2"/></svg>切换字幕<span id="subtitle"></span></button>
+<button class="row" id="next" data-command="next"><svg viewBox="0 0 24 24"><path d="M5 5l10 7-10 7zM19 5v14"/></svg>下一集<span id="queue"></span></button>
+</div>
+</section>
+<footer>家庭媒体库　·　返回电视目录后遥控失效</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), key='jingyu.library';
+let secret='', movie=null, drag=null, stopped=false, busy=false, timer=0, round=0, misses=0;
+const invite=location.hash.slice(1);
+history.replaceState(null,'','/');
+function store(value){secret=value;try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key)}catch{}}
+function clock(ms){const n=Math.floor(Math.max(0,ms)/1000),pad=x=>String(x).padStart(2,'0');return (n>=3600?Math.floor(n/3600)+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60)}
+function end(message){
+ stopped=true;clearTimeout(timer);store('');movie=null;
+ document.body.classList.remove('linked');$('device').textContent='已断开';$('controls').hidden=true;$('quit').hidden=true;
+ $('title').textContent='影片遥控';$('status').textContent=message;$('tip').hidden=false;
+ $('tip').textContent='在电视播放影片时按上键，开启手机遥控，重新扫码。'
+}
+async function post(url,headers={}){
+ const abort=new AbortController(),limit=setTimeout(()=>abort.abort(),4500);
+ try{return await fetch('/'+url,{method:'POST',headers:{'X-Session':secret,...headers},signal:abort.signal,cache:'no-store',credentials:'omit',redirect:'error'})}
+ finally{clearTimeout(limit)}
+}
+function progress(ms,duration){
+ $('current').textContent=clock(ms);
+ const ratio=duration?Math.min(1,ms/duration):0;
+ $('seek').value=Math.round(ratio*1000);
+ $('seek').style.setProperty('--value',ratio*100+'%')
+}
+function draw(s){
+ if(stopped)return;
+ document.body.classList.add('linked');$('device').textContent='已连接电视';$('quit').hidden=false;
+ if(movie?.episode!==s.episode)drag=null;
+ movie=s.episode?s:null;$('controls').hidden=!movie;$('tip').hidden=!!movie;
+ if(!movie){$('status').textContent='等待播放';$('title').textContent='请在电视上确认影片';$('tip').textContent='若有续播提示，请用电视遥控器选择。';return}
+ $('title').textContent=s.title;$('status').textContent=s.buffering?'正在缓冲':s.playing?'正在播放':'已暂停';
+ $('audio').textContent=s.audio;$('subtitle').textContent=s.subtitle;$('next').disabled=!s.next;
+ $('queue').textContent=s.next?'':'已是最后一集';$('duration').textContent=clock(s.duration);
+ $('seek').disabled=s.duration<=0;
+ if(!drag)progress(s.position,s.duration);
+ $('toggle').setAttribute('aria-label',s.playing?'暂停':'播放');
+ $('symbol').setAttribute('d',s.playing?'M9 6h6v24H9zM21 6h6v24h-6z':'M10 6l19 12-19 12z')
+}
+function later(ms){clearTimeout(timer);if(!stopped&&!document.hidden)timer=setTimeout(refresh,ms)}
+async function refresh(){
+ if(stopped||!secret||busy)return;
+ const id=++round;
+ try{
+  const r=await post('state'); if(id!==round||stopped)return;
+  if([401,403,410].includes(r.status))return end('遥控授权已失效');
+  if(!r.ok)throw Error();
+  const s=await r.json();if(id===round){misses=0;draw(s);later(950)}
+ }catch{if(!stopped&&id===round){if(++misses>=5)return end('遥控连接已结束');$('status').textContent='暂时连不上电视，正在重试';later(2800)}}
+}
+async function command(cmd){
+ if(busy||!movie||stopped)return;
+ busy=true;round++;clearTimeout(timer);
+ try{
+  const r=await post('action',{'X-Episode':movie.episode,'X-Command':cmd});
+  if([401,403,410].includes(r.status))return end('遥控授权已失效');
+  if(!r.ok)$('status').textContent=r.status===409?'影片已切换，请重试':'请稍后再试'
+ }catch{if(!stopped)$('status').textContent='指令未确认，请检查网络'}
+ finally{busy=false;later(280)}
+}
+document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
+$('toggle').onclick=()=>command(movie?.playing?'pause':'play');
+$('seek').oninput=()=>{if(movie){drag=movie.episode;progress(movie.duration*Number($('seek').value)/1000,movie.duration)}};
+$('seek').onchange=()=>{if(movie&&drag===movie.episode)command('seek:'+Math.round(movie.duration*Number($('seek').value)/1000));drag=null};
+$('seek').onpointercancel=()=>{drag=null};
+$('quit').onclick=async()=>{round++;try{await post('quit')}catch{}end('已断开遥控')};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else refresh()});
+(async()=>{
+ if(invite){
+  try{const r=await post('pair',{'X-Ticket':invite});if(!r.ok)return end('二维码已使用或过期');store(await r.text())}
+  catch{return end('连接未完成')}
+ }else{try{secret=sessionStorage.getItem(key)||''}catch{}}
+ if(!secret)return end('需要扫码配对');refresh()
+})();
+</script>
+</html>

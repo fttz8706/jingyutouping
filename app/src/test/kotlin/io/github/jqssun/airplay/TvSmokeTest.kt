@@ -2,6 +2,14 @@ package io.github.jqssun.airplay
 
 import android.app.Application
 import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import io.github.jqssun.airplay.library.*
+import io.github.jqssun.airplay.ui.LibraryBrowser
+import io.github.jqssun.airplay.ui.MovieMenu
+import io.github.jqssun.airplay.ui.RemoteLink
+import io.github.jqssun.airplay.ui.TelevisionFrame
+import io.github.jqssun.airplay.ui.theme.AirPlayTheme
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -26,6 +34,62 @@ class TvSmokeTest {
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
 
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun queueAndPlayerSettingsCanBeUsedWithDpad() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val tv = controller.get()
+            val library = LibraryStore(app)
+            val folder = Folder.parse("192.168.1.23", "家庭视频")
+            val film = Entry("旅行录像.mp4", false, 999, 11)
+            val catalog = Catalog(listOf(film))
+            val queue = mutableStateOf(MovieQueue())
+            val remote = RemoteLink()
+            val menu = mutableStateOf(false)
+            val audio = mutableStateOf("中文")
+            val caption = mutableStateOf("外挂 SRT")
+            compose.runOnIdle {
+                tv.setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            if (!menu.value) {
+                                LibraryBrowser(folder, catalog, library, "home", null, false, false,
+                                    queue.value, false, { queue.value = it }, {}, { menu.value = true },
+                                    {}, {}, {}, {}, {})
+                            } else {
+                                MovieMenu(remote, audio.value, caption.value, 1, true,
+                                    { audio.value = "英语" }, { caption.value = "关闭" }, {}, {},
+                                    { menu.value = false })
+                            }
+                        }
+                    }
+                }
+            }
+            fun key(label: String, key: Key) = compose.onNodeWithText(label)
+                .assertIsFocused().performKeyInput { pressKey(key) }
+            key(film.name, Key.DirectionRight)
+            compose.onNodeWithText("队列 1").assertExists()
+            assertEquals(listOf(film), queue.value.entries)
+            key(film.name, Key.DirectionRight)
+            compose.onNodeWithText("队列 1").assertDoesNotExist()
+            assertTrue(queue.value.entries.isEmpty())
+            key(film.name, Key.DirectionCenter)
+            key("开启手机遥控", Key.DirectionDown)
+            key("音轨", Key.DirectionCenter)
+            compose.onNodeWithText("英语").assertExists()
+            key("音轨", Key.DirectionDown)
+            key("字幕", Key.DirectionCenter)
+            compose.onNodeWithText("关闭").assertExists()
+            compose.onNodeWithText("返回影片").assertIsDisplayed()
+            compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText(film.name).assertIsFocused()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Test fun remoteOpensLibraryAndInvalidAddressesStayLocal() {
         val app = RuntimeEnvironment.getApplication() as Application

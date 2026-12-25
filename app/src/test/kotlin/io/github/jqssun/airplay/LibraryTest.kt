@@ -3,12 +3,17 @@ package io.github.jqssun.airplay
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.extractor.*
 import androidx.media3.extractor.mp4.Mp4Extractor
 import io.github.jqssun.airplay.library.*
+import io.github.jqssun.airplay.ui.nextAudio
+import io.github.jqssun.airplay.ui.tracksOf
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -69,7 +74,23 @@ class LibraryTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LibraryMediaTest {
-    @Test fun media3FindsBothTracksAndSeeksOverSmb() {
+    @Test fun trackMenuSkipsUnsupportedAndCyclesBackToFirst() {
+        fun format(lang: String) = Format.Builder().setSampleMimeType("audio/mp4a-latm")
+            .setLanguage(lang).setChannelCount(2).build()
+        fun group(lang: String, selected: Boolean, support: Int = C.FORMAT_HANDLED) =
+            Tracks.Group(TrackGroup(lang, format(lang)), false, intArrayOf(support), booleanArrayOf(selected))
+        val tracks = Tracks(listOf(group("zh", true), group("fr", false, C.FORMAT_UNSUPPORTED_TYPE),
+            group("en", false)))
+        val audio = tracksOf(tracks, C.TRACK_TYPE_AUDIO)
+        assertEquals(2, audio.size)
+        assertTrue(audio.first().name.contains("中文"))
+        assertTrue(nextAudio(audio)?.name?.contains("英语") == true)
+        assertEquals(audio.last(), nextAudio(audio.reversed()))
+        assertNull(nextAudio(emptyList()))
+        assertTrue(tracksOf(tracks, C.TRACK_TYPE_TEXT).isEmpty())
+    }
+
+    @Test fun media3FindsTwoAudioTracksAndTextAndSeeksOverSmb() {
         val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
         assumeTrue("No loopback fixture", port != null)
         val folder = Folder.parse("192.168.1.1", "Share/家庭录像")
@@ -78,7 +99,7 @@ class LibraryMediaTest {
             client, _ -> client.connect("127.0.0.1", port!!)
         }
         library.use {
-            val entry = library.browse(folder).items.first()
+            val entry = library.browse(folder).items.last()
             val stream = MovieSource(entry.size) { library.reader(folder, entry) }
             val spec = DataSpec(Uri.parse("jingyu://library/video.mp4"))
             fun reopen(at: Long): DefaultExtractorInput {
@@ -87,13 +108,13 @@ class LibraryMediaTest {
                 return DefaultExtractorInput(stream, at, entry.size)
             }
             val extractor = Mp4Extractor()
-            val tracks = mutableSetOf<Int>()
+            val tracks = mutableMapOf<Int, Int>()
             var timeline: SeekMap? = null
             val holder = PositionHolder()
             try {
                 extractor.init(object : ExtractorOutput {
                     override fun track(id: Int, type: Int): TrackOutput {
-                        tracks += type
+                        tracks[id] = type
                         return DiscardingTrackOutput()
                     }
                     override fun endTracks() = Unit
@@ -119,7 +140,8 @@ class LibraryMediaTest {
                     }
                 }
                 assertTrue(jumped && finished)
-                assertTrue(tracks.containsAll(listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)))
+                assertEquals(2, tracks.values.count { it == C.TRACK_TYPE_AUDIO })
+                assertTrue(tracks.values.containsAll(listOf(C.TRACK_TYPE_TEXT, C.TRACK_TYPE_VIDEO)))
             } finally {
                 extractor.release()
                 stream.close()

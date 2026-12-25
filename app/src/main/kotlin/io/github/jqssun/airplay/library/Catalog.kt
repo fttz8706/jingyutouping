@@ -79,6 +79,13 @@ internal fun episodeOrder(a: String, b: String): Int {
 }
 
 internal class Catalog(entries: List<Entry>, val limited: Boolean = false) {
+    private val captions = entries.filter { !it.directory && it.extension == "srt" }
+    fun sidecar(movie: Entry): Entry? {
+        val name = movie.name.substringBeforeLast('.') + ".srt"
+        return captions.firstOrNull { it.name == name }
+            ?: captions.singleOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+
     val items = entries.filter { it.directory || it.isVideo }.sortedWith { a, b ->
         if (a.directory != b.directory) b.directory.compareTo(a.directory)
         else episodeOrder(a.name, b.name)
@@ -103,3 +110,22 @@ internal fun clockTime(ms: Long): String {
 }
 
 internal class LibraryFailure(val hint: String) : IOException(hint)
+
+/** Transient, ordered membership. A refreshed file is only kept if its metadata still matches. */
+internal data class MovieQueue(val entries: List<Entry> = emptyList()) {
+    fun toggle(entry: Entry): MovieQueue = when {
+        !entry.isVideo -> this
+        entry in entries -> MovieQueue(entries - entry)
+        entries.size >= MAX -> this
+        else -> MovieQueue(entries + entry)
+    }
+
+    fun reconcile(catalog: Catalog): MovieQueue = MovieQueue(entries.filter { it in catalog.items })
+
+    fun next(entry: Entry, catalog: Catalog): Entry? {
+        val i = entries.indexOf(entry)
+        return if (i < 0) catalog.next(entry) else entries.getOrNull(i + 1)
+    }
+
+    companion object { const val MAX = 100 }
+}

@@ -161,7 +161,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         if (page != Page.PHOTO && page != Page.CHECK && page != Page.LIBRARY) focus.requestFocusUntilLanded()
     }
     if (page == Page.LIBRARY) {
-        LibraryScreen { back() }
+        LibraryScreen(link.ip) { back() }
         return@TelevisionFrame
     }
     if (page == Page.CHECK) {

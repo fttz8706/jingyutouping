@@ -35,13 +35,18 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.compose.ui.text.style.TextAlign
+import org.json.JSONObject
+import java.util.UUID
 
 /** This player belongs only to the visible library. No AirPlay client owns it or its progress. */
 @OptIn(UnstableApi::class)
 @Composable
 internal fun LibraryMovie(
     library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, hasNext: Boolean,
+    sidecar: Entry?, remote: RemoteLink,
     finish: (ended: Boolean, skip: Boolean) -> Unit
 ) {
     val id = remember { item.identity(folder, library.account) }
@@ -78,6 +83,23 @@ internal fun LibraryMovie(
         }
         return
     }
+    var menu by remember { mutableStateOf(false) }
+    var tracks by remember { mutableStateOf(Tracks.EMPTY) }
+    var captions by remember { mutableStateOf<Subtitles?>(null) }
+    var captionRead by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(CaptionMode.AUTO) }
+    var size by remember { mutableIntStateOf(store.subtitleSize) }
+    var backdrop by remember { mutableStateOf(store.subtitleBackground) }
+    LaunchedEffect(sidecar) {
+        if (sidecar != null) {
+            captions = try {
+                withContext(Dispatchers.IO) { library.subtitles(folder, sidecar) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { null }
+        }
+        captionRead = true
+    }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var current by remember { mutableLongStateOf(position) }
     var duration by remember { mutableLongStateOf(0) }
@@ -86,10 +108,81 @@ internal fun LibraryMovie(
     var visible by remember { mutableStateOf(true) }
     var lastInput by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val done by rememberUpdatedState(finish)
+    val audioTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_AUDIO) }
+    val textTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_TEXT) }
+    val useFile = mode == CaptionMode.FILE || mode == CaptionMode.AUTO && captions != null
+    val audioName by rememberUpdatedState(audioTracks.firstOrNull { it.selected }?.name
+        ?: if (audioTracks.isEmpty()) "暂无可用音轨" else "自动")
+    val captionName by rememberUpdatedState(when {
+        useFile -> "外挂 SRT"
+        mode == CaptionMode.OFF -> "关闭"
+        else -> textTracks.firstOrNull { it.selected }?.let { "内嵌 " + it.name } ?: when {
+            !captionRead && sidecar != null -> "正在读取外挂字幕"
+            sidecar != null && captions == null -> "无法读取外挂字幕 · 确认键切换"
+            textTracks.isNotEmpty() -> "关闭 · 确认键切换"
+            else -> "暂无字幕"
+        }
+    })
+    fun changeAudio() {
+        nextAudio(audioTracks)?.let { player?.selectMovieTrack(C.TRACK_TYPE_AUDIO, it) }
+    }
+    fun changeSubtitle() {
+        val selected = textTracks.indexOfFirst { it.selected }
+        val target = when {
+            useFile -> textTracks.firstOrNull()
+            mode == CaptionMode.OFF || selected < 0 -> if (captions == null) textTracks.firstOrNull() else null
+            else -> textTracks.getOrNull(selected + 1)
+        }
+        mode = when {
+            target != null -> CaptionMode.EMBEDDED
+            !useFile && captions != null && (mode == CaptionMode.OFF || selected < 0) -> CaptionMode.FILE
+            else -> CaptionMode.OFF
+        }
+        player?.selectMovieTrack(C.TRACK_TYPE_TEXT, target)
+    }
+    val onAudio by rememberUpdatedState(::changeAudio)
+    val onSubtitle by rememberUpdatedState(::changeSubtitle)
+    val server = remote.server
+    LaunchedEffect(server, player) {
+        val p = player ?: return@LaunchedEffect
+        if (server == null) return@LaunchedEffect
+        val episode = UUID.randomUUID().toString()
+        try {
+            var nextReport = 0L
+            while (isActive && !server.expired()) {
+                val action = server.take(episode)
+                if (action != null) {
+                    when (action) {
+                        "next" -> if (hasNext) { done(false, true); return@LaunchedEffect }
+                        "play" -> p.play()
+                        "pause" -> p.pause()
+                        "back" -> p.seekTo((p.currentPosition - 15000).coerceAtLeast(0))
+                        "forward" -> if (p.duration > 0) p.seekTo(minOf(p.duration, p.currentPosition + 15000))
+                        "subtitle" -> onSubtitle()
+                        "audio" -> onAudio()
+                        else -> if (action.startsWith("seek:") && p.duration > 0) {
+                            p.seekTo(action.substringAfter(':').toLong().coerceIn(0, p.duration))
+                        }
+                    }
+                    nextReport = 0
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (now >= nextReport) {
+                    server.publish(episode, JSONObject().put("episode", episode).put("title", item.name)
+                        .put("duration", p.duration.coerceAtLeast(0)).put("position", p.currentPosition)
+                        .put("playing", p.playWhenReady).put("buffering", buffering).put("next", hasNext)
+                        .put("audio", audioName).put("subtitle", captionName).toString())
+                    nextReport = now + 400
+                }
+                delay(100)
+            }
+        } finally { server.unbind(episode) }
+    }
     DisposableEffect(attempt) {
         var ready = false
         var ended = false
         val listener = object : Player.Listener {
+            override fun onTracksChanged(updated: Tracks) { tracks = updated }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) ready = true
@@ -148,7 +241,6 @@ internal fun LibraryMovie(
     }
     LaunchedEffect(player) {
         val p = player ?: return@LaunchedEffect
-        focus.requestFocusUntilLanded()
         var savedAt = SystemClock.elapsedRealtime()
         while (true) {
             current = p.currentPosition
@@ -160,12 +252,16 @@ internal fun LibraryMovie(
                 store.record(id, current, duration)
                 savedAt = now
             }
-            delay(300)
+            delay(if (captions != null && !paused) 100 else 300)
         }
     }
+    LaunchedEffect(menu, player) {
+        if (!menu) focus.requestFocusUntilLanded()
+    }
+    val spSize = listOf(17, 22, 28)[size]
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { e ->
         val p = player ?: return@onPreviewKeyEvent false
-        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (menu || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         lastInput = SystemClock.elapsedRealtime()
         visible = true
         when (e.nativeKeyEvent.keyCode) {
@@ -181,7 +277,7 @@ internal fun LibraryMovie(
             Remote.KEYCODE_MEDIA_PAUSE -> p.pause()
             Remote.KEYCODE_DPAD_DOWN, Remote.KEYCODE_MEDIA_NEXT ->
                 if (hasNext && e.nativeKeyEvent.repeatCount == 0) done(false, true)
-            Remote.KEYCODE_DPAD_UP -> Unit
+            Remote.KEYCODE_DPAD_UP, Remote.KEYCODE_MENU -> if (e.nativeKeyEvent.repeatCount == 0) menu = true
             else -> return@onPreviewKeyEvent false
         }
         true
@@ -195,10 +291,34 @@ internal fun LibraryMovie(
             } },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.player = null; it.keepScreenOn = false },
-            update = { it.player = player }
+            update = { view ->
+                view.player = player
+                view.subtitleView?.apply {
+                    visibility = if (useFile || mode == CaptionMode.OFF) android.view.View.GONE else android.view.View.VISIBLE
+                    setApplyEmbeddedStyles(false)
+                    setFractionalTextSize(spSize / 540f)
+                    setStyle(CaptionStyleCompat(android.graphics.Color.WHITE,
+                        if (backdrop) 0xb3000000.toInt() else 0, 0,
+                        CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
+                }
+            }
         )
         if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        if (visible) {
+        if (useFile && !menu) captions?.at(current)?.let { cue ->
+            Text(cue, Modifier.align(Alignment.BottomCenter).padding(bottom = if (visible) 130.dp else 36.dp)
+                .widthIn(max = 820.dp).background(if (backdrop) Color(0xb3000000) else Color.Transparent)
+                .padding(horizontal = 10.dp, vertical = 3.dp), fontSize = spSize.sp, lineHeight = (spSize + 5).sp,
+                color = Color.White, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        }
+        if (menu) {
+            MovieMenu(remote, audioName, captionName, size, backdrop,
+                onAudio = onAudio, onSubtitle = onSubtitle,
+                onSize = { size = (size + 1) % 3; store.subtitleSize = size },
+                onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop }) {
+                lastInput = SystemClock.elapsedRealtime()
+                menu = false
+            }
+        } else if (visible) {
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xf2030b1a))))
                 .padding(horizontal = 52.dp, vertical = 32.dp),
@@ -212,7 +332,7 @@ internal fun LibraryMovie(
                     if (duration == 0L) 0f else (current.toFloat() / duration).coerceIn(0f, 1f)
                 }, modifier = Modifier.fillMaxWidth(), color = Apricot)
                 Text("确认键${if (paused) "播放" else "暂停"}     左右跳转 15 秒" +
-                    (if (hasNext) "     向下播放下一集" else "") + "     返回目录", color = Mist, fontSize = 15.sp)
+                    (if (hasNext) "     向下播放下一集" else "") + "     向上设置与手机遥控     返回目录", color = Mist, fontSize = 15.sp)
             }
         }
     }
