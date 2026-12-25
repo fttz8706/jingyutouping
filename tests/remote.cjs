@@ -50,6 +50,24 @@ const send = (path,headers={})=>fetch(base+'/'+path,{method:'POST',headers});
     await expect('#subtitle','关闭');
     await expect('#audio','英语');
     await page.unroute('**/state');
+    // A longer outage keeps only this tab's pairing, and no action is replayed on recovery.
+    let actions=0;
+    page.on('request',request=>{if(request.url()===base+'/action')actions++});
+    await page.route('**/state',route=>route.abort('failed'));
+    await expect('#status','正在重试');
+    assert.ok(await page.locator('#controls').isHidden());
+    await page.locator('#reconnect').waitFor({state:'visible',timeout:20000});
+    await page.unroute('**/state');
+    await page.tap('#reconnect');
+    await expect('#status','已暂停');
+    await expect('#current','00:00');
+    assert.equal(actions,0);
+    await page.route('**/state',async route=>{
+      const response=await route.fetch();
+      await route.fulfill({response,json:{...await response.json(),reconnecting:2}});
+    },{times:1});
+    await expect('#status','正在重新连接 Mac · 2/2');
+    await expect('#status','已暂停');
     await page.tap('#toggle');
     await expect('#status','正在播放');
     await page.tap('#next');
@@ -65,6 +83,6 @@ const send = (path,headers={})=>fetch(base+'/'+path,{method:'POST',headers});
     await expect('#status','已断开遥控');
     assert.equal((await send('state',h)).status,410);
     assert.deepEqual(errors,[]);
-    console.log('PASS remote pairing, play/pause, skip, seek, tracks, reload, transient network loss, episode isolation, revocation and layout');
+    console.log('PASS remote pairing, play/pause, skip, seek, tracks, reload, transient loss, manual reconnect, no replay, SMB status, episode isolation, revocation and layout');
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

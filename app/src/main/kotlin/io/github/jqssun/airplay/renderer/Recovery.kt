@@ -76,16 +76,17 @@ class PlaybackRecovery(private val later: (Long, () -> Unit) -> (() -> Unit)) {
 // Use changes in cumulative counters, not raw FPS: a static desktop may send no frames.
 class MirrorHealth {
     private var previous: Sample? = null
-    private var consecutive = 0
+    private var lastIssue: String? = null
     var reason: String? = null
         private set
     data class Sample(val ms: Long, val frames: Long, val drops: Long, val errors: Int, val underruns: Int)
 
     fun sample(s: Sample) {
         val prev = previous
-        if (prev == null || s.ms - prev.ms > 5000 || s.frames < prev.frames || s.drops < prev.drops) {
+        if (prev == null || s.ms < prev.ms || s.ms - prev.ms > 5000 || s.frames < prev.frames ||
+            s.drops < prev.drops || s.errors < prev.errors || s.underruns < prev.underruns) {
             previous = s
-            consecutive = 0
+            lastIssue = null
             return
         }
         if (s.ms - prev.ms < 2000) return
@@ -98,7 +99,7 @@ class MirrorHealth {
             input >= 20 && s.underruns - prev.underruns >= 3 -> "音频缓冲多次不足"
             else -> null
         }
-        consecutive = if (issue != null) consecutive + 1 else 0
-        if (consecutive >= 2) reason = issue
+        if (issue != null && issue == lastIssue) reason = issue
+        lastIssue = issue
     }
 }

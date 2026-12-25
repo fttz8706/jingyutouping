@@ -7,6 +7,7 @@ import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition.FILE_OPEN
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
+import com.hierynomus.protocol.transport.TransportException
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -14,12 +15,31 @@ import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.share.DiskShare
 import java.io.Closeable
 import java.io.EOFException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 internal fun connectionFailure(error: Throwable): LibraryFailure {
-    if (error is LibraryFailure) return error
-    val status = generateSequence(error) { it.cause }.take(6).filterIsInstance<SMBApiException>()
-        .firstOrNull()?.status
+    val causes = generateSequence(error) { it.cause }.take(10).toList()
+    causes.filterIsInstance<LibraryFailure>().firstOrNull()?.let { return it }
+    if (causes.any { it is InterruptedException }) {
+        Thread.currentThread().interrupt()
+        return LibraryFailure("读取已取消")
+    }
+    // Explicit SMB status wins over socket exceptions deeper in the chain.
+    val api = causes.filterIsInstance<SMBApiException>().firstOrNull()
+    val status = api?.status
+    val transient = if (api != null) when (status) {
+        NtStatus.STATUS_TIMEOUT, NtStatus.STATUS_IO_TIMEOUT, NtStatus.STATUS_CONNECTION_DISCONNECTED,
+        NtStatus.STATUS_CONNECTION_RESET, NtStatus.STATUS_NETWORK_NAME_DELETED, NtStatus.STATUS_FILE_CLOSED,
+        NtStatus.STATUS_USER_SESSION_DELETED, NtStatus.STATUS_NETWORK_SESSION_EXPIRED -> true
+        else -> false
+    } else causes.any {
+        it is SocketException || it is SocketTimeoutException || it is TimeoutException ||
+            it is EOFException || (it is TransportException && it.cause == null)
+    }
+    if (transient) return LibraryFailure("连接中断，请确认 Mac 已唤醒并检查家庭网络", retryable = true)
     return LibraryFailure(when (status) {
         NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCESS_DENIED ->
             "请核对 Mac 账户、密码及共享文件夹的读取权限"
@@ -51,6 +71,7 @@ internal class SmbLibrary(
     }
 
     private fun <T> open(folder: Folder, block: (SMBClient, DiskShare) -> T): T {
+        synchronized(this) { if (closed) throw LibraryFailure("请重新连接共享") }
         val client = SMBClient(SmbConfig.builder().withSigningRequired(true)
             .withDfsEnabled(false).withDirectoryLeasingEnabled(false)
             // Bound individual operations. A paused player can leave a healthy socket idle for minutes.
@@ -122,7 +143,7 @@ internal class SmbLibrary(
             override fun read(at: Long, buffer: ByteArray, count: Int): Int {
                 val n = try { file.read(buffer, at, 0, count) }
                 catch (e: Exception) { throw connectionFailure(e) }
-                if (n <= 0) throw EOFException("SMB read interrupted")
+                if (n <= 0) throw LibraryFailure("影片读取中断，请检查网络或刷新目录", retryable = true)
                 return n
             }
 

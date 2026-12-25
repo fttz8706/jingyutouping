@@ -18,6 +18,18 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 
+// Media3 converts milliseconds to microseconds internally.
+internal fun videoPositionMs(seconds: Float): Long? {
+    if (!seconds.isFinite() || seconds < 0f) return null
+    return (seconds * 1000.0).toLong().takeIf { it <= Long.MAX_VALUE / 1000L }
+}
+
+internal fun videoRate(value: Float): Float? = when {
+    !value.isFinite() || value * 1000.0 >= Int.MAX_VALUE -> null
+    value <= 0f -> 0f
+    else -> value.coerceAtLeast(0.1f)
+}
+
 // rate is 0 while buffering; speed is the configured rate regardless of pause state
 // native reads the effective rate, overlay reads playWhenReady + speed + skipSilence
 data class PlaybackSnapshot(
@@ -101,16 +113,17 @@ class AirPlayVideoPlayer(private val context: Context) {
             _reportPlaybackInfo()
         }
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            if (current != generation.get()) return
             onTitle?.invoke(mediaMetadata.title?.toString())
         }
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (videoSize.height == 0) return
+            if (current != generation.get() || videoSize.height == 0) return
             val width = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
             onVideoSize?.invoke(width, videoSize.height, width.toFloat() / videoSize.height)
         }
     }
 
-    fun play(location: String, startPositionSeconds: Float) {
+    fun play(location: String, startPositionMs: Long) {
         val epoch = generation.incrementAndGet()
         mainHandler.post {
             if (epoch != generation.get()) return@post
@@ -123,11 +136,10 @@ class AirPlayVideoPlayer(private val context: Context) {
                 p.addListener(_listener)
                 pendingSurface?.takeIf { it.isValid }?.let { p.setVideoSurface(it) }
                 p.volume = clientGain
-                val start = startPositionSeconds.takeIf { it.isFinite() && it >= 0f } ?: 0f
-                p.setMediaItem(MediaItem.fromUri(location), (start * 1000).toLong())
+                p.setMediaItem(MediaItem.fromUri(location), startPositionMs)
                 p.playWhenReady = true
                 p.prepare()
-                onPlaybackInfo?.invoke(PlaybackSnapshot(start, 0f, 0f, false, true))
+                onPlaybackInfo?.invoke(PlaybackSnapshot(startPositionMs / 1000f, 0f, 0f, false, true))
                 mainHandler.postDelayed(_reportTick, REPORT_INTERVAL_MS)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Player setup failed: ${e.javaClass.simpleName}")
@@ -136,34 +148,40 @@ class AirPlayVideoPlayer(private val context: Context) {
         }
     }
 
-    fun scrub(positionSeconds: Float) = mainHandler.post {
-        player?.seekTo((positionSeconds * 1000).toLong())
+    // A movie can be replaced while an earlier sender command is still queued.
+    private fun command(action: (ExoPlayer) -> Unit): Boolean {
+        val epoch = generation.get()
+        return mainHandler.post {
+            if (epoch == current && epoch == generation.get()) player?.let(action)
+        }
     }
 
-    // coalesces the seek spam from drag-seeking
+    fun scrub(positionSeconds: Float) = command { p ->
+        videoPositionMs(positionSeconds)?.let { p.seekTo(it) }
+    }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun setScrubbing(enabled: Boolean) = mainHandler.post {
-        player?.isScrubbingModeEnabled = enabled
+    fun setScrubbing(enabled: Boolean) = command { p ->
+        p.isScrubbingModeEnabled = enabled
     }
 
-    fun setRate(rate: Float) = mainHandler.post {
-        val p = player ?: return@post
-        if (rate <= 0f) {
+    fun setRate(rate: Float) = command { p ->
+        val speed = videoRate(rate) ?: return@command
+        if (speed == 0f) {
             p.playWhenReady = false
         } else {
-            p.playbackParameters = PlaybackParameters(rate.coerceAtLeast(0.1f))
+            p.playbackParameters = PlaybackParameters(speed)
             p.playWhenReady = true
         }
     }
 
-    // local-only: the sender self-syncs from its next /playback-info poll
-    fun setPlaying(playing: Boolean) = mainHandler.post {
-        player?.playWhenReady = playing
+    fun setPlaying(playing: Boolean) = command { p ->
+        p.playWhenReady = playing
     }
 
-    // local speed toggle: unlike setRate it must not resume a paused player
-    fun setSpeed(speed: Float) = mainHandler.post {
-        player?.playbackParameters = PlaybackParameters(speed.coerceAtLeast(0.1f))
+    // A local speed change must not resume a paused player.
+    fun setSpeed(speed: Float) = command { p ->
+        videoRate(speed)?.takeIf { it > 0f }?.let { p.playbackParameters = PlaybackParameters(it) }
     }
 
     // linear, unity unless sender volume isn't synced to receiver
@@ -172,12 +190,11 @@ class AirPlayVideoPlayer(private val context: Context) {
         player?.volume = gain
     }
 
-    fun setSkipSilence(enabled: Boolean) = mainHandler.post {
-        player?.skipSilenceEnabled = enabled
+    fun setSkipSilence(enabled: Boolean) = command { p ->
+        p.skipSilenceEnabled = enabled
     }
 
-    fun seekBy(deltaMs: Long) = mainHandler.post {
-        val p = player ?: return@post
+    fun seekBy(deltaMs: Long) = command { p ->
         var target = (p.currentPosition + deltaMs).coerceAtLeast(0)
         val duration = p.duration
         if (duration != C.TIME_UNSET) {

@@ -29,6 +29,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -55,6 +56,7 @@ internal fun LibraryMovie(
     val focus = remember { FocusRequester() }
     val context = LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
+    var resumePlaying by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
     val message = failure
     val position = start
@@ -71,8 +73,8 @@ internal fun LibraryMovie(
                             Modifier.focusRequester(focus)) { start = point }
                         CastButton("从头播放", Icons.Rounded.Refresh) { start = 0L }
                     } else {
-                        CastButton("重新播放", Icons.Rounded.Refresh, Modifier.focusRequester(focus)) {
-                            start = store.point(id)
+                        val retryAt = if (position != null && position > 0) "从 ${clockTime(position)} 重试" else "重新播放"
+                        CastButton(retryAt, Icons.Rounded.Refresh, Modifier.focusRequester(focus)) {
                             attempt++
                             failure = null
                         }
@@ -84,6 +86,10 @@ internal fun LibraryMovie(
         return
     }
     var menu by remember { mutableStateOf(false) }
+    val recovery = remember(attempt) { MovieRecovery() }
+    val health = remember(attempt) { MovieHealth() }
+    var retry by remember { mutableIntStateOf(0) }
+    var stats by remember { mutableStateOf(health.snapshot(0, recovery)) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
     var captions by remember { mutableStateOf<Subtitles?>(null) }
     var captionRead by remember { mutableStateOf(false) }
@@ -103,7 +109,7 @@ internal fun LibraryMovie(
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var current by remember { mutableLongStateOf(position) }
     var duration by remember { mutableLongStateOf(0) }
-    var paused by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(!resumePlaying) }
     var buffering by remember { mutableStateOf(true) }
     var visible by remember { mutableStateOf(true) }
     var lastInput by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -124,7 +130,10 @@ internal fun LibraryMovie(
         }
     })
     fun changeAudio() {
-        nextAudio(audioTracks)?.let { player?.selectMovieTrack(C.TRACK_TYPE_AUDIO, it) }
+        nextAudio(audioTracks)?.let {
+            health.adjusted()
+            player?.selectMovieTrack(C.TRACK_TYPE_AUDIO, it)
+        }
     }
     fun changeSubtitle() {
         val selected = textTracks.indexOfFirst { it.selected }
@@ -138,6 +147,7 @@ internal fun LibraryMovie(
             !useFile && captions != null && (mode == CaptionMode.OFF || selected < 0) -> CaptionMode.FILE
             else -> CaptionMode.OFF
         }
+        health.adjusted()
         player?.selectMovieTrack(C.TRACK_TYPE_TEXT, target)
     }
     val onAudio by rememberUpdatedState(::changeAudio)
@@ -171,6 +181,7 @@ internal fun LibraryMovie(
                     server.publish(episode, JSONObject().put("episode", episode).put("title", item.name)
                         .put("duration", p.duration.coerceAtLeast(0)).put("position", p.currentPosition)
                         .put("playing", p.playWhenReady).put("buffering", buffering).put("next", hasNext)
+                        .put("reconnecting", recovery.pending)
                         .put("audio", audioName).put("subtitle", captionName).toString())
                     nextReport = now + 400
                 }
@@ -181,30 +192,49 @@ internal fun LibraryMovie(
     DisposableEffect(attempt) {
         var ready = false
         var ended = false
+        val analytics = object : AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                health.droppedFrames += droppedFrames
+            }
+            override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int,
+                bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                health.audioUnderruns++
+            }
+        }
         val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                recovery.playing(SystemClock.elapsedRealtime(), isPlaying)
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) health.adjusted()
+            }
             override fun onTracksChanged(updated: Tracks) { tracks = updated }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) ready = true
-                if (state == Player.STATE_ENDED && !ended) {
+                if (state == Player.STATE_ENDED && !ended && failure == null) {
                     ended = true
                     store.record(id, 0L, 1L)
                     done(true, false)
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                player?.let { p ->
+                    // Keep an exact in-session retry point even in the first and final seconds.
+                    if (ready) start = p.currentPosition.coerceAtLeast(0)
+                    resumePlaying = p.playWhenReady
+                }
                 failure = generateSequence<Throwable>(error) { it.cause }.take(8)
                     .filterIsInstance<LibraryFailure>().firstOrNull()?.hint
                     ?: "视频读取或解码失败，请确认 Mac 仍在线，或尝试普通 H.264 视频"
             }
         }
-        // A bad login or a replaced file must never trigger a series of silent login attempts.
-        val policy = object : DefaultLoadErrorHandlingPolicy(1) {
-            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-                if (loadErrorInfo.exception is LibraryFailure) C.TIME_UNSET
-                else super.getRetryDelayMsFor(loadErrorInfo)
+        // Retries happen at the byte range, never again at the extractor layer.
+        val policy = object : DefaultLoadErrorHandlingPolicy(0) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
         }
-        val factory = DataSource.Factory { MovieSource(item.size) { library.reader(folder, item) } }
+        val factory = DataSource.Factory { MovieSource(item.size, recovery) { library.reader(folder, item) } }
         var instance: ExoPlayer? = null
         try {
             val media = MediaItem.fromUri("jingyu://library/video.${item.extension}")
@@ -223,16 +253,19 @@ internal fun LibraryMovie(
             instance = p
             player = p
             p.addListener(listener)
+            p.addAnalyticsListener(analytics)
             p.setAudioAttributes(AudioAttributes.DEFAULT, true)
             p.setMediaSource(source, position)
-            p.playWhenReady = true
+            p.playWhenReady = resumePlaying
             p.prepare()
         } catch (_: RuntimeException) {
             failure = "无法启动播放器，请退出当前媒体库后再试"
         }
         onDispose {
+            recovery.cancel()
             instance?.let { p ->
                 p.removeListener(listener)
+                p.removeAnalyticsListener(analytics)
                 if (!ended && ready) store.record(id, p.currentPosition, p.duration)
                 p.release()
             }
@@ -242,11 +275,19 @@ internal fun LibraryMovie(
     LaunchedEffect(player) {
         val p = player ?: return@LaunchedEffect
         var savedAt = SystemClock.elapsedRealtime()
+        var reportedAt = 0L
         while (true) {
             current = p.currentPosition
             duration = p.duration.coerceAtLeast(0)
             paused = !p.playWhenReady
             val now = SystemClock.elapsedRealtime()
+            retry = recovery.pending
+            recovery.playing(now, p.isPlaying)
+            health.sample(now, p.isPlaying, buffering && !paused)
+            if (menu && now - reportedAt >= 1000) {
+                stats = health.snapshot(p.totalBufferedDuration, recovery)
+                reportedAt = now
+            }
             visible = paused || buffering || now - lastInput < 3500
             if (p.isPlaying && now - savedAt >= 10_000L) {
                 store.record(id, current, duration)
@@ -259,6 +300,11 @@ internal fun LibraryMovie(
         if (!menu) focus.requestFocusUntilLanded()
     }
     val spSize = listOf(17, 22, 28)[size]
+    val captionStyle = remember(backdrop) {
+        CaptionStyleCompat(android.graphics.Color.WHITE, if (backdrop) 0xb3000000.toInt() else 0, 0,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null)
+    }
+    val cue by remember { derivedStateOf { captions?.at(current) } }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { e ->
         val p = player ?: return@onPreviewKeyEvent false
         if (menu || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -297,21 +343,23 @@ internal fun LibraryMovie(
                     visibility = if (useFile || mode == CaptionMode.OFF) android.view.View.GONE else android.view.View.VISIBLE
                     setApplyEmbeddedStyles(false)
                     setFractionalTextSize(spSize / 540f)
-                    setStyle(CaptionStyleCompat(android.graphics.Color.WHITE,
-                        if (backdrop) 0xb3000000.toInt() else 0, 0,
-                        CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
+                    setStyle(captionStyle)
                 }
             }
         )
         if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        if (useFile && !menu) captions?.at(current)?.let { cue ->
-            Text(cue, Modifier.align(Alignment.BottomCenter).padding(bottom = if (visible) 130.dp else 36.dp)
+        if (retry > 0 && !menu) {
+            Text("正在重新连接 Mac    $retry / 2", Modifier.align(Alignment.TopCenter).padding(top = 30.dp)
+                .background(Ink).padding(horizontal = 18.dp, vertical = 8.dp), color = Apricot, fontSize = 16.sp)
+        }
+        if (useFile && !menu) cue?.let { line ->
+            Text(line, Modifier.align(Alignment.BottomCenter).padding(bottom = if (visible) 130.dp else 36.dp)
                 .widthIn(max = 820.dp).background(if (backdrop) Color(0xb3000000) else Color.Transparent)
                 .padding(horizontal = 10.dp, vertical = 3.dp), fontSize = spSize.sp, lineHeight = (spSize + 5).sp,
                 color = Color.White, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
         }
         if (menu) {
-            MovieMenu(remote, audioName, captionName, size, backdrop,
+            MovieMenu(remote, audioName, captionName, size, backdrop, stats = stats,
                 onAudio = onAudio, onSubtitle = onSubtitle,
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop }) {

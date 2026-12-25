@@ -17,6 +17,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 button:disabled{opacity:.45;cursor:auto}
 button:enabled:active{transform:scale(.96)}
 #quit{font-size:14px;min-height:40px;padding:0 2px 0 18px;color:#d0dcee}
+#reconnect{padding:13px 22px;background:var(--accent);color:var(--ink);font-weight:600;border-radius:24px}
 .cover{position:relative;overflow:hidden;border-radius:22px;margin:22px 0 26px;background:#122749}
 .cover>svg{display:block;width:100%;height:clamp(125px,21vh,205px)}
 .tag{position:absolute;top:16px;left:16px;padding:7px 12px;font-size:12px;border-radius:25px;background:#081427b8;gap:7px}
@@ -77,6 +78,7 @@ footer{font-size:12px;color:#99acc7;text-align:center;margin-top:22px}
 <div id="status" role="status">正在连接电视</div>
 <h1 id="title">影片遥控</h1>
 <p id="tip">请在电视和手机上连接同一家庭网络。</p>
+<button id="reconnect" hidden>重新连接电视</button>
 <section id="controls" hidden>
 <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="播放位置">
 <div class="time"><span id="current">00:00</span><span id="duration">00:00</span></div>
@@ -102,7 +104,7 @@ history.replaceState(null,'','/');
 function store(value){secret=value;try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key)}catch{}}
 function clock(ms){const n=Math.floor(Math.max(0,ms)/1000),pad=x=>String(x).padStart(2,'0');return (n>=3600?Math.floor(n/3600)+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60)}
 function end(message){
- stopped=true;clearTimeout(timer);store('');movie=null;
+ stopped=true;clearTimeout(timer);store('');movie=null;$('reconnect').hidden=true;
  document.body.classList.remove('linked');$('device').textContent='已断开';$('controls').hidden=true;$('quit').hidden=true;
  $('title').textContent='影片遥控';$('status').textContent=message;$('tip').hidden=false;
  $('tip').textContent='在电视播放影片时按上键，开启手机遥控，重新扫码。'
@@ -120,11 +122,14 @@ function progress(ms,duration){
 }
 function draw(s){
  if(stopped)return;
+ $('reconnect').hidden=true;
  document.body.classList.add('linked');$('device').textContent='已连接电视';$('quit').hidden=false;
  if(movie?.episode!==s.episode)drag=null;
  movie=s.episode?s:null;$('controls').hidden=!movie;$('tip').hidden=!!movie;
  if(!movie){$('status').textContent='等待播放';$('title').textContent='请在电视上确认影片';$('tip').textContent='若有续播提示，请用电视遥控器选择。';return}
- $('title').textContent=s.title;$('status').textContent=s.buffering?'正在缓冲':s.playing?'正在播放':'已暂停';
+ $('title').textContent=s.title;
+ $('status').textContent=s.reconnecting?'正在重新连接 Mac · '+s.reconnecting+'/2':
+   !s.playing?'已暂停':s.buffering?'正在缓冲':'正在播放';
  $('audio').textContent=s.audio;$('subtitle').textContent=s.subtitle;$('next').disabled=!s.next;
  $('queue').textContent=s.next?'':'已是最后一集';$('duration').textContent=clock(s.duration);
  $('seek').disabled=s.duration<=0;
@@ -133,15 +138,27 @@ function draw(s){
  $('symbol').setAttribute('d',s.playing?'M9 6h6v24H9zM21 6h6v24h-6z':'M10 6l19 12-19 12z')
 }
 function later(ms){clearTimeout(timer);if(!stopped&&!document.hidden)timer=setTimeout(refresh,ms)}
+function unreachable(){
+ movie=null;drag=null;misses++;
+ document.body.classList.remove('linked');$('device').textContent='连接中断';
+ $('controls').hidden=true;$('quit').hidden=false;$('tip').hidden=false;
+ $('tip').textContent='请确认手机和电视连接同一家庭网络。若电视已退出播放或授权过期，请重新扫码。';
+ if(misses>=5){
+  $('status').textContent='暂时连不上电视';$('reconnect').hidden=false;
+ }else{
+  $('status').textContent='暂时连不上电视，正在重试';later(2800)
+ }
+}
 async function refresh(){
  if(stopped||!secret||busy)return;
+ clearTimeout(timer);
  const id=++round;
  try{
   const r=await post('state'); if(id!==round||stopped)return;
   if([401,403,410].includes(r.status))return end('遥控授权已失效');
   if(!r.ok)throw Error();
   const s=await r.json();if(id===round){misses=0;draw(s);later(950)}
- }catch{if(!stopped&&id===round){if(++misses>=5)return end('遥控连接已结束');$('status').textContent='暂时连不上电视，正在重试';later(2800)}}
+ }catch{if(!stopped&&id===round)unreachable()}
 }
 async function command(cmd){
  if(busy||!movie||stopped)return;
@@ -158,7 +175,15 @@ $('toggle').onclick=()=>command(movie?.playing?'pause':'play');
 $('seek').oninput=()=>{if(movie){drag=movie.episode;progress(movie.duration*Number($('seek').value)/1000,movie.duration)}};
 $('seek').onchange=()=>{if(movie&&drag===movie.episode)command('seek:'+Math.round(movie.duration*Number($('seek').value)/1000));drag=null};
 $('seek').onpointercancel=()=>{drag=null};
-$('quit').onclick=async()=>{round++;try{await post('quit')}catch{}end('已断开遥控')};
+$('quit').onclick=async()=>{
+ round++;stopped=true;clearTimeout(timer);$('quit').disabled=true;
+ try{await post('quit')}catch{}
+ end('已断开遥控')
+};
+$('reconnect').onclick=()=>{
+ misses=0;$('reconnect').hidden=true;$('status').textContent='正在连接电视';refresh()
+};
+window.addEventListener('online',()=>{if(!document.hidden&&misses)refresh()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else refresh()});
 (async()=>{
  if(invite){

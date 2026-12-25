@@ -23,6 +23,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import io.github.jqssun.airplay.library.MovieRemote
+import io.github.jqssun.airplay.library.MovieStats
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.*
 import java.util.Locale
@@ -121,6 +122,7 @@ internal fun nextAudio(tracks: List<MovieTrack>): MovieTrack? =
 @Composable
 internal fun MovieMenu(
     remote: RemoteLink, audio: String, subtitle: String, size: Int, backdrop: Boolean,
+    stats: MovieStats,
     onAudio: () -> Unit, onSubtitle: () -> Unit, onSize: () -> Unit,
     onBackdrop: () -> Unit, close: () -> Unit
 ) {
@@ -139,6 +141,24 @@ internal fun MovieMenu(
                 Text("手机扫码遥控", fontSize = 22.sp, color = Color.White)
                 remote.code?.let { Image(it.asImageBitmap(), "遥控配对二维码", Modifier.size(214.dp)) }
                 Note("限同一家庭网络，一次扫码有效。两分钟后过期。按返回键取消。")
+            }
+        } else {
+            Column(Modifier.align(Alignment.CenterStart).padding(start = 64.dp).width(350.dp)
+                .background(Color(0xf20c1c34)).padding(26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("本次播放", fontSize = 22.sp, color = Color.White)
+                Text(if (stats.retry > 0) "正在重新连接 Mac    ${stats.retry} / 2"
+                    else "已缓冲  ${stats.bufferSeconds} 秒", color = Apricot, fontSize = 18.sp)
+                @Composable fun stat(label: String, value: String) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Note(label)
+                        Text(value, fontSize = 16.sp, color = Color.White)
+                    }
+                }
+                stat("播放中缓冲", "${stats.stalls} 次")
+                stat("自动恢复读取", "${stats.restored} 次")
+                stat("视频丢帧", "${stats.drops} 帧")
+                stat("音频缓冲不足", "${stats.underruns} 次")
+                Note("仅统计当前影片。起播和跳转时的等待不计入播放中缓冲。")
             }
         }
         Column(Modifier.align(Alignment.CenterEnd).width(421.dp).fillMaxHeight()

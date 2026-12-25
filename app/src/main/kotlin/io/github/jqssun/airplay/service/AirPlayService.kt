@@ -55,6 +55,7 @@ import io.github.jqssun.airplay.discovery.MUSIC
 import io.github.jqssun.airplay.discovery.NsdServiceManager
 import io.github.jqssun.airplay.discovery.UsbMdnsAdvertiser
 import io.github.jqssun.airplay.renderer.AirPlayVideoPlayer
+import io.github.jqssun.airplay.renderer.videoPositionMs
 import io.github.jqssun.airplay.renderer.AudioRenderer
 import io.github.jqssun.airplay.renderer.VideoRenderer
 import io.github.jqssun.airplay.viewmodel.DebugInfo
@@ -704,15 +705,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         if (_lastPin != null) clearPin()
         _videoPlaySeq.value++
         _videoPollSuppressed = false
-        _videoPlaybackInfo.value = VideoPlaybackInfo(positionMs = (startPositionSeconds * 1000).toLong())
+        val startMs = videoPositionMs(startPositionSeconds) ?: 0L
+        _videoPlaybackInfo.value = VideoPlaybackInfo(positionMs = startMs)
         _videoPlaybackAspect.value = 16f / 9f
         _videoPlaybackSize.value = null
         _videoTitle.value = ""
         _videoPlaybackActive.value = true
-        airPlayVideoPlayer.play(location, startPositionSeconds)
+        airPlayVideoPlayer.play(location, startMs)
         // claim media-button routing for keys that arrive as media-session events
         mediaSession?.isActive = true
-        log("AirPlay Video play at ${startPositionSeconds}s")
+        log("AirPlay Video play at ${startMs}ms")
     }
 
     override fun onVideoScrub(positionSeconds: Float) {
@@ -738,17 +740,18 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onVideoSize(srcW: Float, srcH: Float, w: Float, h: Float) {
+        // The decoder computes its input buffer size as width * height * 3 / 4.
+        if (!w.isFinite() || !h.isFinite() || w < 1f || h < 1f || w.toDouble() * h * 3 > Int.MAX_VALUE) return
         clearPin()
-        if (w > 0 && h > 0) {
-            _videoAspect.value = w / h
-            _videoResolution.value = "${w.toInt()}x${h.toInt()}"
-            videoRenderer.setResolution(w.toInt(), h.toInt())
-            _mirroringActive.value = true
-        }
+        _videoAspect.value = w / h
+        _videoResolution.value = "${w.toInt()}x${h.toInt()}"
+        videoRenderer.setResolution(w.toInt(), h.toInt())
+        _mirroringActive.value = true
         log("Video size: ${srcW}x${srcH} -> ${w}x${h}")
     }
 
     override fun onClientVolume(db: Float) {
+        if (!db.isFinite()) return
         val frac = _dbToFrac(db)
         _clientVol = frac
         Log.d(TAG, "sender volume ${db}dB, frac $frac")
@@ -771,6 +774,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     // synced: receiver volume broadcast then drives sender
     fun setClientVolume(frac: Float) {
+        if (frac !in 0f..1f) return
         if (_syncClientVol) {
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, _serverVolIdx(frac), 0)
             return
@@ -801,7 +805,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         airPlayVideoPlayer.setClientGain(gain)
     }
 
-    private fun _serverVolMax() = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    private fun _serverVolMax() = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     private fun _serverVolIdx(frac: Float) = (frac * _serverVolMax()).roundToInt()
     private fun _serverVolFrac() = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / _serverVolMax()
 

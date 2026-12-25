@@ -49,7 +49,7 @@ footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;p
 <li><span>在「选项」中开启 SMB 文件共享并允许该账户连接。记下 Mac 的局域网 IPv4 地址和共享名称。可在「网络」的连接详情中查看 IP 地址。</span></li>
 </ol>
 <h2>在电视上连接</h2>
-<p>安装 <b>JingyuCast-1.2.0-alpha2.apk</b>，打开「镜屿投屏预览 → 家庭媒体库」。原来的 1.1 可保留。先退出其他接收应用，避免端口冲突。</p>
+<p>安装 <b>JingyuCast-1.2.0-alpha3.apk</b>，打开「镜屿投屏预览 → 家庭媒体库」。原来的 1.1 可保留。先退出其他接收应用，避免端口冲突。</p>
 <dl>
 <dt>Mac 地址</dt><dd>填写实际地址，例如 <b>192.168.1.20</b>。不加 smb:// 或端口。</dd>
 <dt>共享名称</dt><dd>填写 <b>家庭视频</b> 或 <b>家庭视频/旅行</b>。用共享名，不填 Mac 磁盘路径。</dd>
@@ -58,11 +58,12 @@ footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;p
 <h2>遥控器操作</h2>
 <p>上下选片，确认键播放或暂停，左右跳转 15 秒，向下播放下一集，向上打开播放设置，返回键退出播放。再次打开有记录的影片，可选「继续观看」或「从头播放」。</p>
 <aside>
-<h2>连接或播放失败时</h2>
-<p>检查地址是否变化、Mac 是否休眠、共享名和账户权限。文件有变更时先刷新目录。尝试 H.264 视频和 AAC 音轨的 MP4，画质设置只影响镜像。</p>
+<h2>播放中断时</h2>
+<p>网络短暂中断时电视会自动重连，最多两次。仍未恢复请检查 Mac 是否休眠、地址和账户权限。按确认键从中断位置重试。文件已变更时请先刷新目录。</p>
+<p>播放中按上键查看已缓冲秒数、卡顿、丢帧和自动恢复次数。</p>
 <p>仅在可信家庭网络中使用。预览版尚未在 Redmi 与 macOS 上联合实测。</p>
 </aside>
-<footer><span>镜屿投屏　1.2 预览 2　　1 / 2</span><a href="https://support.apple.com/zh-cn/guide/mac-help/mh14107/mac">Apple 文件共享说明 ↗</a></footer>
+<footer><span>镜屿投屏　1.2 预览 3　　1 / 2</span><a href="https://support.apple.com/zh-cn/guide/mac-help/mh14107/mac">Apple 文件共享说明 ↗</a></footer>
 </main>
 <section class="second">
 <div class="kicker">家庭媒体库　 /　 播放设置</div>
@@ -77,7 +78,7 @@ footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;p
 <p>电视播放设置里选「音轨」或「字幕」，按确认键循环切换。可调字幕大小和背景。只有播放器支持的轨道会列出。</p>
 <p>外挂字幕请与影片放在同一目录，例如 <b>海边.mp4</b> 和 <b>海边.srt</b>。推荐 UTF-8 编码，字幕文件上限为 1 MiB。</p>
 <h2>结束遥控</h2>
-<p>手机点「断开遥控」或在电视关闭遥控。退回目录也会断开。二维码有效期两分钟，只能配对一次。重新配对请在电视上再次开启。</p>
+<p>短时断网可在原页面点「重新连接电视」。手机点「断开遥控」或电视退回目录即可结束。二维码限两分钟内使用一次，失效后请在电视上重新开启。</p>
 </div>
 </div>
 <h2>按自己的顺序看</h2>
@@ -90,6 +91,6 @@ footer{display:flex;justify-content:space-between;color:#65768c;font-size:12px;p
 <p>把测试包解压到共享目录。第 2 集用同名外挂字幕，第 10 集带内嵌字幕。第 10 集每次响一声，切到第二条音轨后每次响两声。</p>
 <p>遥控页经局域网 HTTP 连接，只在可信家庭网络中使用。请勿分享配对二维码。</p>
 </aside>
-<footer><span>镜屿投屏　1.2 预览 2　　2 / 2</span><span>手机界面为测试示例</span></footer>
+<footer><span>镜屿投屏　1.2 预览 3　　2 / 2</span><span>手机界面为测试示例</span></footer>
 </section>
 </html>

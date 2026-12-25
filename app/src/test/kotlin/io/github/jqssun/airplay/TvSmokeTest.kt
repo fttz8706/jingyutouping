@@ -61,6 +61,7 @@ class TvSmokeTest {
                                     {}, {}, {}, {}, {})
                             } else {
                                 MovieMenu(remote, audio.value, caption.value, 1, true,
+                                    MovieStats(12, 3, 5, 0, 0, 1),
                                     { audio.value = "英语" }, { caption.value = "关闭" }, {}, {},
                                     { menu.value = false })
                             }
@@ -77,6 +78,9 @@ class TvSmokeTest {
             compose.onNodeWithText("队列 1").assertDoesNotExist()
             assertTrue(queue.value.entries.isEmpty())
             key(film.name, Key.DirectionCenter)
+            compose.onNodeWithText("已缓冲  12 秒").assertIsDisplayed()
+            compose.onNodeWithText("视频丢帧").assertIsDisplayed()
+            compose.onNodeWithText("自动恢复读取").assertIsDisplayed()
             key("开启手机遥控", Key.DirectionDown)
             key("音轨", Key.DirectionCenter)
             compose.onNodeWithText("英语").assertExists()
@@ -183,6 +187,26 @@ class TvSmokeTest {
         } finally {
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test fun abnormalVolumeAndDimensionsDoNotCorruptTheLastGoodState() {
+        val controller = Robolectric.buildService(io.github.jqssun.airplay.service.AirPlayService::class.java)
+            .create()
+        val service = controller.get()
+        try {
+            service.onClientVolume(-15f)
+            service.onVideoSize(1920f, 1080f, 1920f, 1080f)
+            for (value in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+                service.onClientVolume(value)
+                service.onVideoSize(1920f, 1080f, value, 1080f)
+                service.onVideoSize(1920f, 1080f, 1920f, value)
+            }
+            service.onVideoSize(1920f, 1080f, 100000f, 100000f)
+            service.onVideoSize(1920f, 1080f, 0.5f, 1080f)
+            assertEquals("1920x1080", service.videoResolution.value)
+            assertEquals(0.5f, service.clientVolume(), 0.001f)
+            settle()
+        } finally { controller.destroy() }
     }
 
     @Test fun repeatedSessionCallbacksClearMediaStateWithoutNativeReceiver() {

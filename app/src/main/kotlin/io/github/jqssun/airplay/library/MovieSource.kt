@@ -13,6 +13,7 @@ import java.io.EOFException
 @UnstableApi
 internal class MovieSource(
     private val size: Long,
+    private val recovery: MovieRecovery = MovieRecovery(),
     private val openReader: () -> MediaReader
 ) : BaseDataSource(true) {
     private var reader: MediaReader? = null
@@ -24,7 +25,7 @@ internal class MovieSource(
     private var remaining = 0L
 
     override fun open(dataSpec: DataSpec): Long {
-        check(reader == null)
+        check(location == null)
         transferInitializing(dataSpec)
         position = dataSpec.position
         if (position > size) throw DataSourceException(
@@ -34,7 +35,7 @@ internal class MovieSource(
         if (specified) remaining = minOf(dataSpec.length, remaining)
         index = 0
         limit = 0
-        reader = openReader()
+        withReader { }
         location = dataSpec.uri
         transferStarted(dataSpec)
         return if (specified) dataSpec.length else remaining
@@ -42,13 +43,32 @@ internal class MovieSource(
 
     override fun getUri(): Uri? = location
 
+    // Never expose partial data from a failed read. Reopen via SmbLibrary to check
+    // the file size, modification time and permissions again, then retry the same offset.
+    private inline fun <T> withReader(block: (MediaReader) -> T): T {
+        while (true) {
+            recovery.checkActive()
+            try {
+                val handle = reader ?: openReader().also { reader = it }
+                recovery.checkActive()
+                return block(handle)
+            } catch (e: LibraryFailure) {
+                val failed = reader
+                reader = null
+                try { failed?.close() } catch (_: Exception) { /* already disconnected */ }
+                recovery.retry(e)
+            }
+        }
+    }
+
     override fun read(target: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (remaining == 0L) return C.RESULT_END_OF_INPUT
         if (index == limit) {
             val wanted = minOf(buffer.size.toLong(), remaining).toInt()
-            val count = checkNotNull(reader).read(position, buffer, wanted)
+            val count = withReader { it.read(position, buffer, wanted) }
             if (count !in 1..wanted) throw EOFException("Interrupted read")
+            if (recovery.pending != 0) recovery.received()
             limit = count
             index = 0
         }
@@ -62,10 +82,12 @@ internal class MovieSource(
     }
 
     override fun close() {
-        val active = reader ?: return
+        val active = reader
+        val started = location != null
         reader = null
         location = null
         remaining = 0
-        try { active.close() } finally { transferEnded() }
+        recovery.endRequest()
+        try { active?.close() } finally { if (started) transferEnded() }
     }
 }

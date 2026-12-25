@@ -188,7 +188,9 @@ class VideoRenderer(ctx: Context) {
             drainOutput()
         }
         droppedFrames++
-        Log.w(TAG, "Decoder input queue full; dropping frame. drops=$droppedFrames")
+        // Avoid writing a log line per frame while a slow decoder is already overloaded.
+        if (droppedFrames == 1L || droppedFrames % 60 == 0L)
+            Log.w(TAG, "Decoder input queue full; dropping frame. drops=$droppedFrames")
     }
 
     private fun _isKeyframe(data: ByteArray, isH265: Boolean): Boolean {
@@ -319,9 +321,9 @@ class VideoRenderer(ctx: Context) {
     private fun _recordOutputFrameTime() {
         val now = System.nanoTime()
         if (_lastOutputFrameNs > 0) {
-            _frameIntervalsNs[_frameIntervalIdx % _frameIntervalsNs.size] = now - _lastOutputFrameNs
-            _frameIntervalIdx++
-            _frameIntervalCount++
+            _frameIntervalsNs[_frameIntervalIdx] = now - _lastOutputFrameNs
+            _frameIntervalIdx = (_frameIntervalIdx + 1) % _frameIntervalsNs.size
+            if (_frameIntervalCount < _frameIntervalsNs.size) _frameIntervalCount++
         }
         _lastOutputFrameNs = now
     }

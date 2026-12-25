@@ -109,7 +109,7 @@ internal fun clockTime(ms: Long): String {
     else "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)
 }
 
-internal class LibraryFailure(val hint: String) : IOException(hint)
+internal class LibraryFailure(val hint: String, val retryable: Boolean = false) : IOException(hint)
 
 /** Transient, ordered membership. A refreshed file is only kept if its metadata still matches. */
 internal data class MovieQueue(val entries: List<Entry> = emptyList()) {

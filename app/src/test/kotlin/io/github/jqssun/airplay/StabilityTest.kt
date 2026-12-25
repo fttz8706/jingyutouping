@@ -26,6 +26,19 @@ class StabilityTest {
     }
 
     private val clock = Clock()
+
+    @Test fun invalidSenderValuesCannotOverflowMedia3OrTurnIntoSeeks() {
+        for (value in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.MAX_VALUE)) {
+            assertNull(videoPositionMs(value))
+            assertNull(videoRate(value))
+        }
+        assertNull(videoPositionMs(-1f))
+        assertEquals(0L, videoPositionMs(0f))
+        assertEquals(85423750L, videoPositionMs(85423.75f))
+        assertEquals(0f, videoRate(0f))
+        assertEquals(1.5f, videoRate(1.5f))
+    }
+
     private val records = listOf(MIRROR, MUSIC).map { MdnsService("TV", it, 17000, emptyMap()) }
     private class Registration(val type: String, val reply: (String?) -> Unit) { var closed = false }
     private val registrations = mutableListOf<Registration>()
@@ -162,6 +175,20 @@ class StabilityTest {
         assertNull(health.reason)
         health.sample(MirrorHealth.Sample(22000, 660, 0, 0, 55))
         assertEquals("音频缓冲多次不足", health.reason)
+    }
+
+    @Test fun mixedSymptomsAndCounterResetsDoNotTriggerMirrorWarnings() {
+        val health = MirrorHealth()
+        health.sample(MirrorHealth.Sample(0, 0, 0, 0, 0))
+        health.sample(MirrorHealth.Sample(2000, 60, 4, 0, 0))
+        health.sample(MirrorHealth.Sample(4000, 120, 4, 0, 5))
+        health.sample(MirrorHealth.Sample(6000, 180, 4, 1, 5))
+        assertNull(health.reason)
+        health.sample(MirrorHealth.Sample(8000, 240, 4, 2, 0))
+        health.sample(MirrorHealth.Sample(10000, 300, 4, 3, 0))
+        assertNull(health.reason)
+        health.sample(MirrorHealth.Sample(12000, 360, 4, 4, 0))
+        assertEquals("解码器多次重置", health.reason)
     }
 
     @Test fun malformedAudioMetadataDoesNotOverflowAndNormalTitlesStillParse() {
