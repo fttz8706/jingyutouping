@@ -1,14 +1,30 @@
 # 镜屿投屏 · jingyutouping
 
-当前分支为 **1.3.0-alpha1 家庭相册预览版**，基于 [1.2 预览 3](https://github.com/fttz8706/jingyutouping/tree/feature/1.2-home-library)。日常使用请优先选择 [main 上的 1.1 稳定版](https://github.com/fttz8706/jingyutouping/tree/main)。
+当前分支为 **1.4.0-alpha1 音乐睡眠预览版**，基于 [1.3 家庭相册](https://github.com/fttz8706/jingyutouping/tree/feature/1.3-photo-album)。日常使用请优先选择 [main 上的 1.1 稳定版](https://github.com/fttz8706/jingyutouping/tree/main)。
 
-[照片轮播指南](docs/JingyuCast-Album.pdf) · [相册测试记录](docs/album-verification.md) · [家庭媒体库指南](docs/JingyuCast-Library.pdf) · [手机遥控界面](docs/remote-mobile.png) · [投屏使用指南](docs/JingyuCast-Guide.pdf) · [测试记录与真机验收](docs/verification.md) · [音画校准视频（20 秒）](docs/JingyuCast-Sync.mp4) · [照片发送界面](docs/album-mobile.png)
+[音乐睡眠指南](docs/JingyuCast-Music.pdf) · [音乐测试记录](docs/music-verification.md) · [照片轮播指南](docs/JingyuCast-Album.pdf) · [相册测试记录](docs/album-verification.md) · [家庭媒体库指南](docs/JingyuCast-Library.pdf) · [手机遥控界面](docs/remote-mobile.png) · [投屏使用指南](docs/JingyuCast-Guide.pdf) · [测试记录与真机验收](docs/verification.md) · [音画校准视频（20 秒）](docs/JingyuCast-Sync.mp4) · [照片发送界面](docs/album-mobile.png)
 
 把 Redmi 电视变成局域网内的 AirPlay 接收端。**只在电视上安装 APK**。iPhone、Mac Pro、Mac mini 使用控制中心或浏览器，使用原有投屏功能无需应用账号或云端中转。
 
-## 1.3 家庭相册预览
+## 1.4 睡前听音乐
 
-在电视安装 `JingyuCast-1.3.0-alpha1.apk`，打开「镜屿投屏预览」。沿用 1.2 预览版包名，使用本项目签名的 1.2 预览版可覆盖升级。它有独立的应用 ID 和数据区，可与 1.1 共存，不沿用稳定版设置和配对。请先在另一版本暂停接收或退出，避免两个接收器同时占用端口。
+在电视安装 `JingyuCast-1.4.0-alpha1.apk`，打开「镜屿投屏预览」。沿用 1.2 预览版包名，使用相同签名的 1.2 和 1.3 预览版可覆盖升级。它有独立的应用 ID 和数据区，可与 1.1 共存，不沿用稳定版设置和配对。请先在另一版本暂停接收或退出，避免两个接收器同时占用端口。
+
+iPhone 在音乐播放卡片里选择电视作为音频输出，Mac Pro 和 Mac mini 在声音输出里选择电视。进入电视音乐播放页后，焦点在播放键时按下方向键，选「睡眠设置」。
+
+| 想做什么 | 电视遥控器操作 |
+| --- | --- |
+| 定时结束音乐接收 | 在「睡眠设置」选 15、30 或 60 分钟。播放页会显示剩余时间。默认不定时。 |
+| 改时长或取消 | 选择显示剩余时间的按钮，再选时长会从此刻重新计时。选择「取消定时」可继续听。 |
+| 降低画面亮度 | 选择「立即暗屏」，或等 1 分钟无操作后自动进入暗色封面。可在「睡眠设置」里关闭本次自动暗屏。 |
+| 恢复画面 | 在暗色封面按方向键、确认键或返回键。恢复后再按键控制播放。 |
+| 立即结束接收 | 在正常播放页按返回键，确认「结束投屏」。 |
+
+**定时结束的是电视上的本次音乐接收。** 电视不会关机。iPhone 或 Mac 可能转回本机播放，睡前请先确认发送端的音量。若需要停止音源，请同时使用发送端播放器的定时停止功能。暗屏只改变应用画面，不修改电视系统亮度。
+
+计时与当前音乐流绑定。同一条流内切歌或暂停不重计。发送端若关闭或重建音频流、切换到镜像或直投视频，旧定时会失效，重新投送音乐后需要重设。计时期间无需保持播放页打开。此功能仅用于 AirPlay 音频，不控制其他投屏模式。曲名、专辑封面和切歌取决于发送端。
+
+## 1.3 家庭相册
 
 在电视首页打开「照片轮播」。iPhone 用相机扫码，Mac Pro 或 Mac mini 在浏览器输入电视上的完整地址，再填写六位配对码。选择或拖入照片。发送完成后，电视自行轮播，手机可以锁屏。
 
@@ -72,7 +88,7 @@
 
 稳定版 1.1.0 与预览版使用不同包名。调试包使用另一套签名。此仓库提供源码。已有 APK 可直接按下列步骤安装。从源码安装请先按[构建说明](#开发与来源)生成 `app-debug.apk`，再用它完成同样的步骤。
 
-1. 将 `JingyuCast-1.3.0-alpha1.apk` 复制到 U 盘，在电视的文件管理器里打开安装。也可以用电视支持的本地安装方式。安装包适用于允许安装第三方应用的 Android 7.0 及以上电视，包含 32 位 ARM、64 位 ARM 和 x86-64。
+1. 将 `JingyuCast-1.4.0-alpha1.apk` 复制到 U 盘，在电视的文件管理器里打开安装。也可以用电视支持的本地安装方式。安装包适用于允许安装第三方应用的 Android 7.0 及以上电视，包含 32 位 ARM、64 位 ARM 和 x86-64。
 2. 打开「镜屿投屏预览」，将电视和手机、电脑接入同一个家庭网络。电视可以接网线。若系统询问附近设备或局域网权限，请允许。保持电视应用在前台。
 3. 看到绿色圆点和「已就绪，等待投屏」后，选择电视屏幕上的名称，默认为「客厅电视」。出现验证码时，在发起连接的手机或 Mac 上输入。附近有重名设备时，以电视实际显示的名称为准。
 

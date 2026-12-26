@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 睡前听音乐</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;background:white;font:15px/1.7 "PingFang SC","Noto Sans CJK SC",sans-serif;color:#172f4c}
+header{padding:32px 52px;background:linear-gradient(90deg,#091b39e6,#0e20472c),url(../app/src/main/res/drawable-nodpi/bay.png) center 56%/cover;color:white}
+.brand,footer,.line,.choices,.night{display:flex;align-items:center;justify-content:space-between}
+.brand{font-size:14px;letter-spacing:1px}
+.brand b,.moon{color:#ffcb9f}
+h1{font-size:36px;margin:15px 0 3px;line-height:1.4;letter-spacing:1.5px}
+p{margin:0}
+header p{color:#e2efff}
+main{padding:26px 52px 20px}
+h2{font-size:20px;margin:0 0 5px;line-height:1.6}
+h2 span{font-size:14px;color:#416a97;letter-spacing:1px;vertical-align:2px;margin-right:12px}
+.panel{background:#0b1930;border-radius:20px;padding:18px 28px 21px;color:#fff;margin:16px 0 20px}
+.line b{font-size:20px;display:flex;align-items:center;gap:12px}
+.panel p,.night{font-size:14px;color:#c7d7eb}
+.panel p{margin:8px 0 14px}
+.choices{gap:9px;justify-content:flex-start}
+.choices span{padding:8px 19px;border-radius:34px;background:#273852;display:inline-flex;gap:8px;align-items:center}
+.choices .selected{background:white;color:#0b1930}
+.night{padding:10px 18px;background:#273852;border-radius:10px;margin-top:14px}
+.night b{color:white;font-size:15px;margin-right:16px}
+dl{display:grid;grid-template-columns:124px auto;margin:9px 0 16px}
+dt,dd{margin:0;border-top:1px solid #dae4ef;padding:8px 0}
+dt{font-weight:600;color:#264f7c}
+aside{border-radius:14px;background:#fff2e7;padding:13px 18px;font-size:14px;line-height:1.75;color:#583826;margin-top:14px}
+footer{font-size:12px;color:#637791;margin-top:14px}
+@media screen and (max-width:680px){header,main{padding:24px}.choices,.night,footer{flex-wrap:wrap}.panel{padding:18px}.choices span{padding:7px 12px}dl{grid-template-columns:86px auto}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏　/　音乐</b><span>1.4 预览版</span></div>
+<h1>睡前听音乐</h1>
+<p>用 iPhone 或 Mac 选歌，用 Redmi 电视遥控器设置收听时间</p>
+</header>
+<main>
+<h2><span>01</span>让电视播放音乐</h2>
+<p>电视安装 <b>JingyuCast-1.4.0-alpha1.apk</b>，打开「镜屿投屏预览」。两端接入同一家庭网络。iPhone 在控制中心的播放卡片里选择电视。Mac 在「声音」里选择电视输出。</p>
+<h2 style="margin-top:15px"><span>02</span>选择收听时间</h2>
+<p>电视显示音乐页后，从播放键按下方向键，选「睡眠设置」并确认。左右选择时长，再按确认。播放页会显示倒计时。下图演示将定时重新设为 30 分钟。</p>
+<div class="panel" aria-label="睡眠设置示意图">
+<div class="line"><b><svg width="23" height="23" viewBox="0 0 24 24" fill="#ffcb9f"><path d="M20.6 14.9A9.4 9.4 0 0 1 9.1 3.4 9 9 0 1 0 20.6 14.9Z"/></svg>睡眠设置</b><span class="moon">剩余 12:45</span></div>
+<p>从现在起计时，到点结束电视接收。电视不会关机，手机或电脑可能转为本机播放。</p>
+<div class="choices"><span>◷　15 分钟</span><span class="selected">◷　30 分钟</span><span>◷　60 分钟</span><span>×　取消定时</span></div>
+<div class="night"><div><b>自动暗屏</b>1 分钟无操作后调暗画面，按方向键恢复</div><span class="moon">已开启</span></div>
+</div>
+<h2><span>03</span>调暗画面或更改定时</h2>
+<dl>
+<dt>立即暗屏</dt><dd>在播放页选「立即暗屏」。音乐继续，电视保留暗色封面和曲名。</dd>
+<dt>恢复画面</dt><dd>按方向键、确认键或返回键。第一次按键只唤醒画面。</dd>
+<dt>关闭自动暗屏</dt><dd>在「睡眠设置」里选「自动暗屏」切换开关，仅对当前音乐流有效。</dd>
+<dt>更改或取消</dt><dd>选播放页的剩余时间。选新时长从现在重新计时，选「取消定时」可一直听。</dd>
+<dt>提前结束</dt><dd>回到正常播放页，按返回键，确认「结束投屏」。</dd>
+</dl>
+<aside><b>想让手机也停播？</b> 请同时设置手机或电脑播放器的定时停止，提前确认本机音量。电视定时只结束本次音乐接收，断开后发送端可能外放。切换设备、重建音频流或改为投视频后需要重新设置。</aside>
+<footer><span>镜屿投屏　·　AirPlay 音乐接收</span><span>iPhone　/　Mac Pro　/　Mac mini　→　Redmi 电视</span></footer>
+</main>
+</html>

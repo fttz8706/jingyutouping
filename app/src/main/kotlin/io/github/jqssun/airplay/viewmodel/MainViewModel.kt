@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import io.github.jqssun.airplay.Pref
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.audio.TrackInfo
+import io.github.jqssun.airplay.audio.MusicSleep
 import io.github.jqssun.airplay.discovery.Discovery
 import io.github.jqssun.airplay.renderer.MirrorHealth
 import io.github.jqssun.airplay.get
@@ -120,6 +121,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // audio mode
     private val _audioOnly = MutableStateFlow(false)
     val audioOnly: StateFlow<Boolean> = _audioOnly.asStateFlow()
+
+    private val _musicSleep = MutableStateFlow<MusicSleep?>(null)
+    val musicSleep = _musicSleep.asStateFlow()
+
+    fun setMusicSleep(expected: MusicSleep, minutes: Int) {
+        service?.setMusicSleep(expected, minutes)
+        _musicSleep.value = service?.musicSleep?.value
+    }
 
     private val _videoPlaybackActive = MutableStateFlow(false)
     val videoPlaybackActive: StateFlow<Boolean> = _videoPlaybackActive.asStateFlow()
@@ -241,6 +250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _videoSessionPending.value = false
         _mirroringActive.value = false
         _audioOnly.value = false
+        _musicSleep.value = null
         health = null
     }
 
@@ -356,6 +366,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _videoAspect.value = it.videoAspect.value
             _videoResolution.value = it.videoResolution.value
             _audioOnly.value = it.audioOnly.value
+            _musicSleep.value = it.musicSleep.value
             val videoActive = it.videoPlaybackActive.value
             val playSeq = it.videoPlaySeq.value
             if (playSeq != _lastVideoPlaySeq) {

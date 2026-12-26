@@ -3,35 +3,27 @@ package io.github.jqssun.airplay.ui
 import android.app.Activity
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
-import androidx.annotation.OptIn as AndroidxOptIn
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -51,13 +43,7 @@ import io.github.jqssun.airplay.ui.gestures.ZoomState
 import io.github.jqssun.airplay.viewmodel.DebugInfo
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import androidx.compose.ui.res.stringResource
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.compose.material3.buttons.NextButton
 import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
-import androidx.media3.ui.compose.material3.buttons.PreviousButton
-import androidx.media3.ui.compose.material3.indicator.DurationText
-import androidx.media3.ui.compose.material3.indicator.PositionText
-import androidx.media3.ui.compose.material3.indicator.ProgressSlider
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -422,7 +408,14 @@ fun MainScreen(
     BackHandler(active) { confirmDisconnect = true }
     when {
         active && mirroringActive -> FullscreenVideo(viewModel, video)
-        active && audioOnly -> TelevisionFrame { NowPlayingContent(viewModel) }
+        active && audioOnly -> TelevisionFrame {
+            val track by viewModel.trackInfo.collectAsState()
+            val timer by viewModel.musicSleep.collectAsState()
+            key(timer?.session) {
+                MusicScreen(track, viewModel.dacpPlayer, timer, viewModel::setMusicSleep,
+                    dialogOpen = confirmDisconnect || pin != null)
+            }
+        }
         else -> Harbor(viewModel, onLocalNetwork)
     }
     if (confirmDisconnect && active) {
@@ -490,53 +483,6 @@ private fun FullscreenVideo(
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.6f)
             )
-        }
-    }
-}
-
-@Composable
-@AndroidxOptIn(UnstableApi::class)
-private fun NowPlayingContent(viewModel: MainViewModel) {
-    val track by viewModel.trackInfo.collectAsState()
-    Bay()
-    Box(Modifier.fillMaxSize().background(Color(0xa0081429)))
-    Row(
-        Modifier.fillMaxSize().padding(horizontal = 80.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(55.dp)
-    ) {
-        Box(Modifier.size(290.dp).clip(RoundedCornerShape(20.dp)).background(Color(0x20ffffff)),
-            contentAlignment = Alignment.Center) {
-            val cover = track.coverArt
-            if (cover != null) Image(cover.asImageBitmap(), "专辑封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Icon(Icons.Default.MusicNote, null, Modifier.size(88.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Column(Modifier.weight(1f)) {
-            Text("正在播放", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(14.dp))
-            Text(track.title.ifBlank { "隔空播放" }, style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString("  ·  "),
-                style = MaterialTheme.typography.titleMedium, color = Color.White.copy(.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(24.dp))
-            val player = viewModel.dacpPlayer
-            if (player != null) {
-                CompositionLocalProvider(LocalContentColor provides Color.White) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        PositionText(player, Modifier.padding(end = 8.dp))
-                        Box(Modifier.weight(1f)) { ProgressSlider(player) }
-                        DurationText(player, Modifier.padding(start = 8.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        val focus = remember { FocusRequester() }
-                        LaunchedEffect(player) { focus.requestFocusUntilLanded() }
-                        PreviousButton(player, modifier = Modifier.dpadFocus())
-                        PlayPauseButton(player, modifier = Modifier.size(64.dp).dpadFocus(CircleShape).focusRequester(focus), iconSize = 40.dp)
-                        NextButton(player, modifier = Modifier.dpadFocus())
-                    }
-                }
-            }
         }
     }
 }

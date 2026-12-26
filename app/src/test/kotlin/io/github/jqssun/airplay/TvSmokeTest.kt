@@ -7,6 +7,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.photo.PhotoAlbum
+import io.github.jqssun.airplay.audio.MusicSleepTimer
+import io.github.jqssun.airplay.audio.TrackInfo
+import io.github.jqssun.airplay.service.AirPlayService
+import io.github.jqssun.airplay.ui.MusicScreen
 import io.github.jqssun.airplay.ui.PhotoViewer
 import io.github.jqssun.airplay.ui.LibraryBrowser
 import io.github.jqssun.airplay.ui.MovieMenu
@@ -37,6 +41,116 @@ class TvSmokeTest {
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
 
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun musicRemoteChangesAndCancelsTimerAndWakesWithoutClickingThrough() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val music = Robolectric.buildService(AirPlayService::class.java).create()
+        try {
+            controller.windowFocusChanged(true)
+            val service = music.get()
+            service.onConnectionInit()
+            service.onAudioFormat(2, 352, false)
+            service.onProgress(0, 44100, 441000)
+            settle()
+            val timer = MusicSleepTimer(android.os.SystemClock::elapsedRealtime)
+            timer.begin()
+            val tv = controller.get()
+            val track = mutableStateOf(TrackInfo("山间的夜晚", "我的录音", "旅行"))
+            compose.runOnIdle {
+                tv.setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            MusicScreen(track.value, service.dacpPlayer, timer.state.collectAsState().value,
+                                { expected, minutes -> assertTrue(timer.set(expected, minutes)) })
+                        }
+                    }
+                }
+            }
+            fun key(button: Key) {
+                compose.onRoot().performKeyInput { pressKey(button) }
+                compose.waitForIdle()
+            }
+            fun select(label: String, key: Key) = compose.onNodeWithText(label)
+                .assertIsFocused().performKeyInput { pressKey(key) }
+            compose.onNodeWithText("山间的夜晚").assertIsDisplayed()
+            key(Key.DirectionDown)
+            select("睡眠设置", Key.DirectionCenter)
+            select("15 分钟", Key.DirectionRight)
+            select("30 分钟", Key.DirectionCenter)
+            compose.onNodeWithText("剩余 ", substring = true).assertIsFocused()
+            assertEquals(30, timer.state.value!!.minutes)
+            key(Key.DirectionCenter)
+            select("15 分钟", Key.DirectionRight)
+            select("30 分钟", Key.DirectionRight)
+            select("60 分钟", Key.DirectionCenter)
+            val active = timer.state.value!!
+            assertEquals(60, active.minutes)
+            key(Key.DirectionRight)
+            select("立即暗屏", Key.DirectionCenter)
+            compose.onNodeWithText("按方向键恢复", substring = true).assertIsDisplayed()
+            compose.runOnIdle { track.value = TrackInfo("海边的夜晚", "第二段录音") }
+            compose.onNodeWithText("海边的夜晚").assertIsDisplayed()
+            key(Key.DirectionCenter)
+            compose.onNodeWithText("按方向键恢复", substring = true).assertDoesNotExist()
+            select("立即暗屏", Key.DirectionLeft)
+            assertSame(active, timer.state.value)
+            key(Key.DirectionCenter)
+            select("15 分钟", Key.DirectionRight)
+            select("30 分钟", Key.DirectionRight)
+            select("60 分钟", Key.DirectionRight)
+            select("取消定时", Key.DirectionCenter)
+            assertFalse(timer.state.value!!.armed)
+            select("睡眠设置", Key.DirectionCenter)
+            select("15 分钟", Key.DirectionDown)
+            select("自动暗屏", Key.DirectionCenter)
+            compose.onNodeWithText("已关闭").assertIsDisplayed()
+            compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("自动暗屏已关闭").assertIsDisplayed()
+        } finally {
+            controller.pause().stop().destroy()
+            music.destroy()
+        }
+    }
+
+    @Test fun idleCoverRespectsActivityAndCanBeDisabledWithoutRemotePlaybackControls() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val tv = controller.get()
+            compose.runOnIdle {
+                tv.setContent {
+                    AirPlayTheme {
+                        TelevisionFrame { MusicScreen(TrackInfo(), null, null, { _, _ -> fail() }) }
+                    }
+                }
+            }
+            fun key(button: Key) = compose.onRoot().performKeyInput { pressKey(button) }
+            fun waitFor(ms: Long) { compose.mainClock.advanceTimeBy(ms) }
+            waitFor(45_000)
+            key(Key.DirectionRight)
+            waitFor(30_000)
+            compose.onNodeWithText("立即暗屏").assertIsFocused()
+            waitFor(31_000)
+            compose.onNodeWithText("按方向键恢复").assertIsDisplayed()
+            key(Key.DirectionLeft)
+            compose.onNodeWithText("睡眠设置").assertIsFocused()
+            key(Key.DirectionCenter)
+            compose.onNodeWithText("自动暗屏").assertIsFocused()
+            key(Key.DirectionCenter)
+            compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
+            waitFor(61_000)
+            compose.onNodeWithText("自动暗屏已关闭").assertIsDisplayed()
+            key(Key.DirectionRight)
+            key(Key.DirectionCenter)
+            compose.onNodeWithText("按方向键恢复").assertIsDisplayed()
+            compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("隔空播放").assertIsDisplayed()
+        } finally { controller.pause().stop().destroy() }
+    }
 
     @Test fun albumControlsWorkWithRemoteAndRequireRemovalConfirmation() {
         val app = RuntimeEnvironment.getApplication() as Application
@@ -271,6 +385,55 @@ class TvSmokeTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun serviceSleepTimerExpiresInBackgroundAndDoesNotAffectReplacementStream() {
+        val controller = Robolectric.buildService(AirPlayService::class.java).create()
+        val service = controller.get()
+        val main = shadowOf(Looper.getMainLooper())
+        // Simulate a started receiver without loading JNI. Background expiry exercises stopServer().
+        val server = org.robolectric.util.ReflectionHelpers.getField<
+            kotlinx.coroutines.flow.MutableStateFlow<AirPlayService.ServerState>>(service, "_serverState")
+        try {
+            server.value = AirPlayService.ServerState.RUNNING
+            service.onConnectionInit()
+            service.onAudioFormat(2, 352, false)
+            fun arm(minutes: Int) = assertTrue(service.setMusicSleep(service.musicSleep.value!!, minutes))
+            arm(15)
+            val first = service.musicSleep.value!!
+            main.idleFor(Duration.ofMinutes(14))
+            service.onProgress(0, 44100, 441000)
+            service.onConnectionInit()
+            service.onConnectionDestroy()
+            assertSame(first, service.musicSleep.value)
+            service.onAudioFormat(2, 352, false)
+            assertFalse(service.setMusicSleep(first, 30))
+            assertFalse(service.musicSleep.value!!.armed)
+            main.idleFor(Duration.ofMinutes(2))
+            assertEquals(1, service.connectionCount.value)
+            arm(15)
+            service.onAudioTeardown()
+            assertNull(service.musicSleep.value)
+            service.onAudioFormat(2, 352, false)
+            arm(15)
+            service.onMirrorRunning(true)
+            assertNull(service.musicSleep.value)
+            service.onMirrorRunning(false)
+            service.onAudioFormat(2, 352, false)
+            arm(15)
+            main.idleFor(Duration.ofMinutes(5))
+            arm(0)
+            main.idleFor(Duration.ofMinutes(11))
+            assertEquals(1, service.connectionCount.value)
+            arm(15)
+            main.idleFor(Duration.ofSeconds(899))
+            assertTrue(service.audioOnly.value)
+            main.idleFor(Duration.ofSeconds(1))
+            assertNull(service.musicSleep.value)
+            assertFalse(service.audioOnly.value)
+            assertEquals(0, service.connectionCount.value)
+            assertEquals(AirPlayService.ServerState.STOPPED, server.value)
+        } finally { controller.destroy() }
+    }
+
     @Test fun repeatedSessionCallbacksClearMediaStateWithoutNativeReceiver() {
         val controller = Robolectric.buildService(io.github.jqssun.airplay.service.AirPlayService::class.java)
             .create()
@@ -281,8 +444,10 @@ class TvSmokeTest {
                 service.onAudioFormat(2, 352, false)
                 service.onProgress(0, 44100, 441000)
                 assertTrue(service.audioOnly.value)
+                assertNotNull(service.musicSleep.value)
                 assertEquals(10000L, service.durationMs.value)
                 service.onConnectionDestroy()
+                assertNull(service.musicSleep.value)
                 assertFalse(service.audioOnly.value)
                 assertEquals(0L, service.durationMs.value)
                 service.onConnectionInit()

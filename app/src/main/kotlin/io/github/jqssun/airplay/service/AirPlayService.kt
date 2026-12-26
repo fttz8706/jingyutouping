@@ -42,6 +42,8 @@ import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.realDisplaySize
 import io.github.jqssun.airplay.audio.DacpController
 import io.github.jqssun.airplay.audio.DacpPlayer
+import io.github.jqssun.airplay.audio.MusicSleep
+import io.github.jqssun.airplay.audio.MusicSleepTimer
 import io.github.jqssun.airplay.audio.DmapParser
 import io.github.jqssun.airplay.audio.TrackInfo
 import io.github.jqssun.airplay.audio.VolumeBroadcast
@@ -111,6 +113,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     private val _audioOnly = MutableStateFlow(false)
     val audioOnly = _audioOnly.asStateFlow()
+
+    private val sleepTimer = MusicSleepTimer(SystemClock::elapsedRealtime)
+    val musicSleep = sleepTimer.state
+
+    private fun musicOnly() = _serverState.value == ServerState.RUNNING &&
+        _connectionCount.value > 0 && _audioOnly.value && !_mirroringActive.value &&
+        !_videoPlaybackActive.value && _lastPin == null
+
+    fun setMusicSleep(expected: MusicSleep, minutes: Int) =
+        musicOnly() && sleepTimer.set(expected, minutes)
 
     private val _videoPlaybackActive = MutableStateFlow(false)
     val videoPlaybackActive = _videoPlaybackActive.asStateFlow()
@@ -325,6 +337,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                     buffering = snapshot.buffering,
                     retry = snapshot.retry,
                 )
+            }
+        }
+        lifecycleScope.launch {
+            sleepTimer.watch {
+                // Ending reception is local. A delayed DACP command could reach a different sender.
+                if (!musicOnly() || musicSleep.value != null) return@watch
+                if (hostVisible || prefs[Prefs.RUN_IN_BACKGROUND]) _restartServer() else stopServer()
             }
         }
         lifecycleScope.launch {
@@ -577,6 +596,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _shutdown() {
+        sleepTimer.end()
         pendingSettings = false
         _mainHandler.removeCallbacks(applyWhenIdle)
         _mainHandler.removeCallbacks(stopWhenIdle)
@@ -609,6 +629,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         clearPin()
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
+        // Native callbacks may have run during nativeStop.
+        sleepTimer.end()
         _clientVol = null
         _clientVolDriveEnd()
         _applyClientVol()
@@ -701,6 +723,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onVideoPlay(location: String, startPositionSeconds: Float) {
+        sleepTimer.end()
         // A direct video session can start without a separate audio-format callback.
         if (_lastPin != null) clearPin()
         _videoPlaySeq.value++
@@ -728,6 +751,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onVideoStop() = _endVideoPlayback("AirPlay Video stopped")
 
     override fun onAudioFormat(ct: Int, spf: Int, usingScreen: Boolean) {
+        // This callback corresponds to a new RTP stream, not a track change or a TCP connection.
+        if (usingScreen) sleepTimer.end() else sleepTimer.begin()
         clearPin()
         audioRenderer.start()
         audioRenderer.setFormat(ct, spf)
@@ -742,6 +767,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onVideoSize(srcW: Float, srcH: Float, w: Float, h: Float) {
         // The decoder computes its input buffer size as width * height * 3 / 4.
         if (!w.isFinite() || !h.isFinite() || w < 1f || h < 1f || w.toDouble() * h * 3 > Int.MAX_VALUE) return
+        sleepTimer.end()
         clearPin()
         _videoAspect.value = w / h
         _videoResolution.value = "${w.toInt()}x${h.toInt()}"
@@ -856,6 +882,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onConnectionDestroy() {
         _connectionCount.update { (it - 1).coerceAtLeast(0) }
         if (_connectionCount.value == 0) {
+            sleepTimer.end()
             _mainHandler.removeCallbacks(stopWhenIdle)
             _mainHandler.postDelayed(stopWhenIdle, 3000)
             _mainHandler.removeCallbacks(applyWhenIdle)
@@ -892,11 +919,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onConnectionReset(reason: Int) {
+        sleepTimer.end()
         log("Connection reset: $reason")
     }
 
     override fun onDisplayPin(pin: String) {
         if (_lastPin == pin) return
+        musicSleep.value?.let { sleepTimer.set(it, 0) }
         _lastPin = pin
         pinCallback?.invoke(pin)
         _updateMediaNotification()
@@ -946,6 +975,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onAudioTeardown() {
+        sleepTimer.end()
         _setPlaying(false)
     }
 
@@ -955,7 +985,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onMirrorRunning(running: Boolean) {
-        if (running) videoRenderer.startSession() else {
+        if (running) {
+            sleepTimer.end()
+            videoRenderer.startSession()
+        } else {
             videoRenderer.stopSession()
             _mirroringActive.value = false
         }
