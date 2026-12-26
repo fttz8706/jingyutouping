@@ -47,12 +47,14 @@ import java.util.UUID
 @Composable
 internal fun LibraryMovie(
     library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, hasNext: Boolean,
-    sidecar: Entry?, remote: RemoteLink,
+    sidecar: Entry?, remote: RemoteLink, queue: MovieQueue, fromRemote: Boolean, select: (Entry) -> Unit,
     finish: (ended: Boolean, skip: Boolean) -> Unit
 ) {
     val id = remember { item.identity(folder, library.account) }
     val point = remember { store.point(id) }
-    var start by remember { mutableStateOf(if (point == 0L) 0L else null) }
+    var start by remember { mutableStateOf(if (point == 0L || fromRemote) point else null) }
+    val choices = remember(queue, item) { queue.choices(item) }
+    val onSelect by rememberUpdatedState(select)
     val focus = remember { FocusRequester() }
     val context = LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
@@ -153,7 +155,7 @@ internal fun LibraryMovie(
     val onAudio by rememberUpdatedState(::changeAudio)
     val onSubtitle by rememberUpdatedState(::changeSubtitle)
     val server = remote.server
-    LaunchedEffect(server, player) {
+    LaunchedEffect(server, player, choices) {
         val p = player ?: return@LaunchedEffect
         if (server == null) return@LaunchedEffect
         val episode = UUID.randomUUID().toString()
@@ -172,6 +174,12 @@ internal fun LibraryMovie(
                         "audio" -> onAudio()
                         else -> if (action.startsWith("seek:") && p.duration > 0) {
                             p.seekTo(action.substringAfter(':').toLong().coerceIn(0, p.duration))
+                        } else {
+                            val index = choices?.target(action)
+                            if (index != null) {
+                                onSelect(queue.entries[index])
+                                return@LaunchedEffect
+                            }
                         }
                     }
                     nextReport = 0
@@ -182,7 +190,8 @@ internal fun LibraryMovie(
                         .put("duration", p.duration.coerceAtLeast(0)).put("position", p.currentPosition)
                         .put("playing", p.playWhenReady).put("buffering", buffering).put("next", hasNext)
                         .put("reconnecting", recovery.pending)
-                        .put("audio", audioName).put("subtitle", captionName).toString())
+                        .put("queueSize", choices?.size ?: 0).put("queueIndex", choices?.current ?: -1)
+                        .put("audio", audioName).put("subtitle", captionName).toString(), choices)
                     nextReport = now + 400
                 }
                 delay(100)

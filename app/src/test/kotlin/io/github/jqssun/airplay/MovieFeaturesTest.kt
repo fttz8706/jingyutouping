@@ -79,6 +79,41 @@ class MovieFeaturesTest {
         } finally { c.disconnect() }
     }
 
+    @Test fun remoteCanOnlyPickAnotherQueuedMovieWhilePlayingFromTheQueue() {
+        val queue = MovieQueue().toggle(three).toggle(one)
+        assertNull(MovieQueue().toggle(one).choices(one))
+        assertNull(queue.choices(two))
+        val choices = requireNotNull(queue.choices(one))
+        assertEquals(1, choices.current)
+        assertEquals("冬天.mkv\n夏天.mp4", choices.text)
+        assertEquals(0, choices.target("pick:0"))
+        listOf("pick:1", "pick:2", "pick:+0", "pick:00", "pick:-1", "pick:2147483648", "pick:").forEach {
+            assertNull(choices.target(it))
+        }
+        val server = MovieRemote("127.0.0.1", "test")
+        server.start(3000,true)
+        try {
+            val base = server.address.substringBefore("#")
+            val auth = "X-Session" to request(base+"pair","X-Ticket" to server.address.substringAfter('#')).second
+            val episode = "X-Episode" to "one"
+            fun list() = request(base+"queue", auth, episode)
+            fun pick() = request(base+"action", auth, episode,"X-Command" to "pick:0")
+            server.publish("one", "{}")
+            assertEquals(409, list().first)
+            assertEquals(400, pick().first)
+            server.publish("one", "{}", choices)
+            assertEquals(200 to choices.text, list())
+            assertEquals(200, pick().first)
+            assertEquals("pick:0", server.take("one"))
+            assertEquals(200, pick().first)
+            server.unbind("one")
+            assertEquals(409, list().first)
+            server.publish("two", "{}")
+            assertNull(server.take("two"))
+            assertEquals(409, pick().first)
+        } finally { server.stop() }
+    }
+
     @Test fun unpairedTicketAndIdleBrowserExpire() {
         var now = 100L
         for (pair in listOf(false,true)) {

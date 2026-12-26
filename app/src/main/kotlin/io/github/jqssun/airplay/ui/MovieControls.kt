@@ -140,7 +140,7 @@ internal fun MovieMenu(
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("手机扫码遥控", fontSize = 22.sp, color = Color.White)
                 remote.code?.let { Image(it.asImageBitmap(), "遥控配对二维码", Modifier.size(214.dp)) }
-                Note("限同一家庭网络，一次扫码有效。两分钟后过期。按返回键取消。")
+                Note("仅在可信网络中使用。手机可查看当前播放队列的片名并选集。二维码两分钟内有效，按返回键取消。")
             }
         } else {
             Column(Modifier.align(Alignment.CenterStart).padding(start = 64.dp).width(350.dp)
@@ -171,7 +171,7 @@ internal fun MovieMenu(
                 full.focusRequester(first), detail = when {
                     remote.connected -> "已连接 · 返回目录即断开"
                     remote.enabled -> "等待扫码 · 仅在可信网络中使用"
-                    else -> remote.issue ?: "用 iPhone 扫码控制本次播放"
+                    else -> remote.issue ?: "用 iPhone 扫码控制播放、从队列选集"
                 }) {
                 remote.issue = null
                 if (remote.enabled) remote.disable() else remote.enabled = true

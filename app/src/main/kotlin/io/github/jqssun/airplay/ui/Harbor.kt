@@ -309,7 +309,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.6 预览   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.7 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.DEVICES -> {
                 CastButton("防抢投", Icons.Rounded.Devices, first,

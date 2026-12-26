@@ -43,10 +43,10 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember { LibraryStore(context.applicationContext) }
-    var favorite by remember { mutableStateOf(store.favorite) }
+    var favorites by remember { mutableStateOf(store.favorites) }
     var autoplay by remember { mutableStateOf(store.autoplay) }
     var library by remember { mutableStateOf<SmbLibrary?>(null) }
-    var current by remember { mutableStateOf(favorite) }
+    var current by remember { mutableStateOf(favorites.firstOrNull()) }
     var listing by remember { mutableStateOf<Catalog?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -55,6 +55,13 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
 
     var queue by remember { mutableStateOf(MovieQueue()) }
     var queueOnly by remember { mutableStateOf(false) }
+    var recentOnly by remember { mutableStateOf(false) }
+    var fromRemote by remember { mutableStateOf(false) }
+
+    fun saveFavorites(next: List<Folder>) {
+        store.favorites = next
+        favorites = next
+    }
 
     val session = library
     val folder = current
@@ -63,6 +70,8 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     fun go(next: Folder, highlight: String? = null) {
         if (next != current) queue = MovieQueue()
         queueOnly = false
+        recentOnly = false
+        fromRemote = false
         movie = null
         selection = highlight
         listing = null
@@ -75,6 +84,8 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         library = null
         queue = MovieQueue()
         queueOnly = false
+        recentOnly = false
+        fromRemote = false
         listing = null
         issue = null
     }
@@ -84,8 +95,13 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     }
     BackHandler {
         when {
-            playing != null -> movie = null
+            playing != null -> {
+                selection = playing.name
+                movie = null
+                fromRemote = false
+            }
             queueOnly -> queueOnly = false
+            recentOnly -> recentOnly = false
             session == null -> leave()
             catalog == null -> disconnect()
             else -> up()
@@ -118,7 +134,16 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         val remote = rememberMovieRemote(ip)
         val next = queue.next(playing, catalog)
         key(playing) {
-            LibraryMovie(session, folder, playing, store, next != null, catalog.sidecar(playing), remote) { ended, skip ->
+            LibraryMovie(session, folder, playing, store, next != null, catalog.sidecar(playing), remote,
+                queue, fromRemote, select = { target ->
+                    if (movie == playing && target != playing && target in queue.entries) {
+                        selection = target.name
+                        fromRemote = true
+                        movie = target
+                    }
+                }) { ended, skip ->
+                if (movie != playing) return@LibraryMovie
+                fromRemote = false
                 movie = if (skip || ended && autoplay) next else null
                 selection = movie?.name ?: playing.name
             }
@@ -129,10 +154,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     Bay()
     Box(Modifier.fillMaxSize().background(Color(0xde07152a)).padding(horizontal = 54.dp, vertical = 36.dp)) {
         when {
-            session == null || folder == null -> ShareForm(folder, favorite, {
-                favorite = null
-                store.favorite = null
-            }) { location, login ->
+            session == null || folder == null -> ShareForm(folder, favorites, ::saveFavorites) { location, login ->
                 go(location)
                 library = login
             }
@@ -151,8 +173,10 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
                     }
                 }
             }
+            recentOnly -> RecentBrowser(folder, catalog, store, session.account, selection,
+                open = { movie = it }, close = { recentOnly = false })
             else -> key(queueOnly) {
-                LibraryBrowser(folder, catalog, store, session.account, selection, autoplay, favorite == folder,
+                LibraryBrowser(folder, catalog, store, session.account, selection, autoplay, folder in favorites,
                 queue, queueOnly,
                 onQueue = {
                     queue = it
@@ -161,19 +185,20 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
                 onShowQueue = { queueOnly = !queueOnly },
                 onOpen = { if (it.directory) go(folder.child(it.name)) else movie = it },
                 onPin = {
-                    favorite = if (favorite == folder) null else folder
-                    store.favorite = favorite
+                    if (folder in favorites) saveFavorites(favorites - folder)
+                    else if (favorites.size < LibraryStore.MAX_FOLDERS) saveFavorites(favorites + folder)
                 },
                 onAutoplay = { autoplay = !autoplay; store.autoplay = autoplay },
-                onRefresh = { go(folder, selection) }, onUp = ::up, onClose = ::disconnect)
+                onRefresh = { go(folder, selection) }, onUp = ::up, onClose = ::disconnect,
+                full = favorites.size >= LibraryStore.MAX_FOLDERS, onRecent = { recentOnly = true })
             }
         }
     }
 }
 
 @Composable
-private fun ShareForm(
-    initial: Folder?, favorite: Folder?, forget: () -> Unit,
+internal fun ShareForm(
+    initial: Folder?, favorites: List<Folder>, save: (List<Folder>) -> Unit,
     connect: (Folder, SmbLibrary) -> Unit
 ) {
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
@@ -182,8 +207,35 @@ private fun ShareForm(
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    val loginFocus = remember { FocusRequester() }
+    val savedFocus = remember { FocusRequester() }
+    var picker by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf(first) }
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) { first.requestFocusUntilLanded() }
+    if (picker) {
+        SavedFolders(favorites, save = { next ->
+            if (favorites.any { it.host == host && it.label == path && it !in next }) {
+                host = ""
+                path = ""
+                account = ""
+                password = ""
+            }
+            save(next)
+        }, close = {
+            target = if (favorites.isEmpty()) first else savedFocus
+            picker = false
+        }) { choice ->
+            host = choice?.host.orEmpty()
+            path = choice?.label.orEmpty()
+            account = ""
+            password = ""
+            error = null
+            target = if (choice == null) first else loginFocus
+            picker = false
+        }
+        return
+    }
+    LaunchedEffect(Unit) { target.requestFocusUntilLanded() }
 
     fun submit() {
         val location = try { Folder.parse(host, path) } catch (e: IllegalArgumentException) {
@@ -208,10 +260,10 @@ private fun ShareForm(
             Note("在 Mac 的「系统设置 → 通用 → 共享」中开启文件共享，为专用账户提供只读权限。")
             Note("输入同一家庭网络中 Mac 的 IP 和共享名称。播放时请让 Mac 保持唤醒。")
             Note("账户和密码仅本次使用。收藏只保存地址与目录。")
-            if (favorite != null) CastButton("取消目录收藏", Icons.Rounded.Remove) {
-                host = ""
-                path = ""
-                forget()
+            if (favorites.isNotEmpty()) CastButton("收藏目录  ·  ${favorites.size}", Icons.Rounded.Star,
+                Modifier.focusRequester(savedFocus)) {
+                password = ""
+                picker = true
             }
         }
         Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -227,9 +279,12 @@ private fun ShareForm(
                     keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) },
                         onDone = { submit() }))
             }
-            field("Mac 地址，例如 192.168.1.20", host, Modifier.focusRequester(first)) { host = it }
+            field("Mac 地址，例如 192.168.1.20", host, Modifier.focusRequester(first)) {
+                if (host != it) password = ""
+                host = it
+            }
             field("共享名称，例如 家庭视频", path) { path = it }
-            field("Mac 账户名", account) { account = it }
+            field("Mac 账户名", account, Modifier.focusRequester(loginFocus)) { account = it }
             field("密码", password, secret = true) { password = it }
             Spacer(Modifier.height(3.dp))
             CastButton("连接并浏览", Icons.Rounded.Lan, Modifier.fillMaxWidth(), onClick = ::submit)
@@ -245,7 +300,8 @@ internal fun LibraryBrowser(
     selection: String?, autoplay: Boolean, pinned: Boolean,
     queue: MovieQueue, queueOnly: Boolean, onQueue: (MovieQueue) -> Unit, onShowQueue: () -> Unit,
     onOpen: (Entry) -> Unit, onPin: () -> Unit, onAutoplay: () -> Unit,
-    onRefresh: () -> Unit, onUp: () -> Unit, onClose: () -> Unit
+    onRefresh: () -> Unit, onUp: () -> Unit, onClose: () -> Unit,
+    full: Boolean = false, onRecent: () -> Unit = {}
 ) {
     val target = remember { FocusRequester() }
     val entries = if (queueOnly) queue.entries else catalog.items
@@ -255,14 +311,14 @@ internal fun LibraryBrowser(
         if (notice != null) { delay(2200); notice = null }
     }
     val scroll = rememberLazyListState(index)
-    var confirm by remember { mutableStateOf(false) }
-    var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(catalog) { target.requestFocusUntilLanded() }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(34.dp)) {
         Column(Modifier.width(250.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("家庭媒体库", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
             Text(folder.host, color = Mist, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
+            if (!queueOnly) CastButton("继续观看", Icons.Rounded.PlayArrow,
+                Modifier.fillMaxWidth(), onClick = onRecent)
             CastButton(if (queueOnly) "返回影片目录" else "播放队列  ·  ${queue.entries.size}",
                 Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
                 if (queue.entries.isEmpty()) notice = "先选中影片，按右键加入队列" else onShowQueue()
@@ -273,16 +329,14 @@ internal fun LibraryBrowser(
             if (!queueOnly && folder.parent() != null) CastButton("上级目录", Icons.Rounded.ChevronRight,
                 Modifier.fillMaxWidth(), onClick = onUp)
             if (!queueOnly) CastButton(if (pinned) "取消本目录收藏" else "收藏本目录", Icons.Rounded.Star,
-                Modifier.fillMaxWidth(), onClick = onPin)
+                Modifier.fillMaxWidth()) {
+                if (!pinned && full) notice = "收藏已满，请先在登录页管理收藏目录"
+                else onPin()
+            }
             CastButton(if (autoplay) "自动连播  ·  开" else "自动连播  ·  关", Icons.Rounded.PlayArrow,
                 Modifier.fillMaxWidth(), onClick = onAutoplay)
             if (!queueOnly) CastButton("刷新目录", Icons.Rounded.Refresh, Modifier.fillMaxWidth()
                 .thenIf(catalog.items.isEmpty()) { focusRequester(target) }, onClick = onRefresh)
-            CastButton(if (confirm) "确认清除全部进度" else "清除观看进度", Icons.Rounded.Remove,
-                Modifier.fillMaxWidth()) {
-                if (confirm) { store.clearHistory(); revision++ }
-                confirm = !confirm
-            }
             CastButton("断开连接", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(), onClick = onClose)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -299,7 +353,7 @@ internal fun LibraryBrowser(
             }
             LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(entries) { i, item ->
-                    val saved = remember(item, revision) {
+                    val saved = remember(item, folder, account) {
                         if (item.directory) 0L else store.point(item.identity(folder, account))
                     }
                     CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,

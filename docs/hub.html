@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 家庭媒体库</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#162c45;background:#fff;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,#081832eb,#0d214639),url(../app/src/main/res/drawable-nodpi/bay.png) center 60%/cover;color:white;padding:31px 50px 34px}
+.brand,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}
+.brand b{color:#ffcfad}
+h1{font-size:34px;line-height:1.35;margin:19px 0 5px;letter-spacing:1px}
+header p{color:#dceaff;margin:0}
+main{padding:28px 50px 18px}
+h2{font-size:21px;margin:0 0 8px;line-height:1.45}
+p{margin:0 0 15px}
+.tour{display:grid;grid-template-columns:202px auto;gap:32px;align-items:center}
+.tour img{display:block;width:100%;border-radius:21px}
+h3{font-size:17px;display:flex;gap:9px;align-items:center;margin:0 0 6px}
+h3 span{display:inline-grid;place-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:#173e69;color:#fff;font-size:13px}
+.tour p:last-child{margin-bottom:0}
+.tour p{line-height:1.65}
+dl{margin:0;display:grid;grid-template-columns:116px auto}
+dt,dd{margin:0;border-top:1px solid #dfe7ef;padding:8px 0}
+dt{font-weight:600;color:#244e7e}
+.keys{margin-top:20px}
+aside{padding:14px 17px;border-radius:15px;background:#eff5fb;line-height:1.7;font-size:14px;margin-top:12px}
+footer{font-size:12px;color:#5d7290;margin-top:16px;letter-spacing:0}
+@media screen and (max-width:620px){header,main{padding:22px}.tour{display:flex;flex-direction:column-reverse;gap:20px}.tour img{max-width:202px}dl{grid-template-columns:88px auto}h1{font-size:27px}footer{flex-wrap:wrap}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏　/　家庭媒体库</b><span>1.7 预览版</span></div>
+<h1>换台 Mac，接着看</h1>
+<p>在 Redmi 电视收藏常用目录，用 iPhone 选择下一部影片。</p>
+</header>
+<main>
+<section class="tour">
+<img src="queue-mobile.png" alt="手机遥控页展开了播放队列，当前播放第三部">
+<div>
+<h3><span>1</span>先连接一台 Mac</h3>
+<p>在 Mac「系统设置 → 通用 → 共享」打开文件共享，给专用账户只读权限。在电视「家庭媒体库」输入 Mac 局域网 IPv4 地址、共享名称、账户和密码。播放期间让 Mac 保持唤醒。</p>
+<h3><span>2</span>收藏 Mac Pro 和 Mac mini 的目录</h3>
+<p>进入常用目录，选「收藏本目录」。断开连接，选「收藏目录 → 新建连接」，再添加另一台。选「设为默认目录」可让电视下次预填地址和路径。最多收藏 8 个目录。</p>
+<h3><span>3</span>找回上次看到一半的影片</h3>
+<p>登录后打开原目录，在左侧选「继续观看」。确认键打开影片，选择从上次位置播放或从头播放。这里只列出当前账户和目录里有进度的影片，最近观看的排在前面。</p>
+<h3><span>4</span>在 iPhone 上选集</h3>
+<p>在电视影片目录按右键加入至少两部影片。播放队列中的一部，按上键开启手机遥控。用 iPhone 相机扫码，在网页展开「播放队列」点片名。有进度时会自动续播，可拖回片头。</p>
+</div>
+</section>
+<section class="keys">
+<h2>常用操作</h2>
+<dl>
+<dt>切换目录</dt><dd>登录页打开「收藏目录」，选中目录后按「使用此目录」，重新登录。</dd>
+<dt>移除记录</dt><dd>在「继续观看」选中影片，连按两次右键。移除收藏会保留进度。</dd>
+<dt>全部清空</dt><dd>「继续观看 → 清除观看进度」再次确认后，清除所有目录和账户的进度。</dd>
+<dt>退出遥控</dt><dd>手机点「断开遥控」或电视返回目录。切换目录、断开共享会清空队列。</dd>
+</dl>
+</section>
+<aside><b>仅在可信家庭网络内使用。</b> 遥控页用明文 HTTP，已配对手机可看到当前片名、播放状态和手动队列的片名。请勿转发二维码。收藏只保存地址和目录，账户与密码每次重新输入。</aside>
+<footer><span>镜屿投屏　·　家庭媒体库</span><span>1.7.0-alpha1　/　1</span></footer>
+</main>
+</html>

@@ -22,6 +22,8 @@ import io.github.jqssun.airplay.ui.PairingPanel
 import io.github.jqssun.airplay.ui.MusicScreen
 import io.github.jqssun.airplay.ui.PhotoViewer
 import io.github.jqssun.airplay.ui.LibraryBrowser
+import io.github.jqssun.airplay.ui.RecentBrowser
+import io.github.jqssun.airplay.ui.ShareForm
 import io.github.jqssun.airplay.ui.MovieMenu
 import io.github.jqssun.airplay.ui.RemoteLink
 import io.github.jqssun.airplay.ui.TelevisionFrame
@@ -329,6 +331,101 @@ class TvSmokeTest {
             compose.onNodeWithText("轮播设置").assertDoesNotExist()
             key(Key.DirectionRight)
             assertEquals(1, album.slide.value.index)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun choosingAnotherMacRequiresFreshCredentialsAndCanChangeDefault() {
+        val app = RuntimeEnvironment.getApplication()
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val a = Folder.parse("192.168.1.23", "家庭视频")
+            val b = Folder.parse("192.168.1.24", "旅行")
+            val favorites = mutableStateOf(listOf(a,b))
+            compose.runOnIdle {
+                controller.get().setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            ShareForm(a, favorites.value, { favorites.value = it }) { _, _ ->
+                                fail("Choosing an address must never connect automatically")
+                            }
+                        }
+                    }
+                }
+            }
+            fun click(label: String) = compose.onNodeWithText(label).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("Mac 账户名").performTextReplacement("viewer")
+            compose.onNodeWithText("密码").performTextReplacement("sample")
+            click("收藏目录  ·  2")
+            compose.onNodeWithText(a.label).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText(b.label).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            click("设为默认目录")
+            compose.onNodeWithText(b.label).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            assertEquals(listOf(b,a), favorites.value)
+            click("使用此目录")
+            compose.onNodeWithText(b.host).assertIsDisplayed()
+            compose.onNodeWithText("Mac 账户名").assertIsFocused()
+            compose.onNodeWithText("viewer").assertDoesNotExist()
+            compose.onNodeWithText("Mac 账户名").performTextReplacement("newviewer")
+            click("连接并浏览")
+            compose.onNodeWithText("请输入有读取权限", substring = true).assertIsDisplayed()
+            click("收藏目录  ·  2")
+            click(b.label)
+            click("移除收藏")
+            assertEquals(2, favorites.value.size)
+            click("再按确认移除收藏")
+            click("返回登录页")
+            compose.onNodeWithText(b.host).assertDoesNotExist()
+            assertEquals(listOf(a), favorites.value)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun recentAllowsDpadRemovalOfOneRecordAndConfirmsClearingAllAccounts() {
+        val app = RuntimeEnvironment.getApplication()
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val store = LibraryStore(app)
+            val folder = Folder.parse("192.168.1.23", "家庭视频")
+            val film = Entry("旅行录像.mp4", false, 999, 11)
+            val other = film.copy(name = "晚会.mp4")
+            val catalog = Catalog(listOf(film, other))
+            val id = film.identity(folder, "home")
+            val otherId = other.identity(folder, "home")
+            store.record(id, 15000, 120000)
+            store.record(otherId, 10000, 120000)
+            store.record("elsewhere", 17000, 120000)
+            var opened: Entry? = null
+            compose.runOnIdle {
+                controller.get().setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            RecentBrowser(folder, catalog, store, "home", film.name, { opened = it }, {})
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(10000) { compose.onAllNodes(hasText(film.name) and isFocused())
+                .fetchSemanticsNodes().isNotEmpty() }
+            fun right() = compose.onNodeWithText(film.name).performKeyInput { pressKey(Key.DirectionRight) }
+            right()
+            compose.onNodeWithText("再按右键移除这条进度").assertIsDisplayed()
+            assertEquals(15000L, store.point(id))
+            right()
+            compose.onNodeWithText(film.name).assertDoesNotExist()
+            compose.onNodeWithText(other.name).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.runOnIdle { assertEquals(other, opened) }
+            assertEquals(0L, store.point(id))
+            assertEquals(10000L, store.point(otherId))
+            compose.onNodeWithText("清除观看进度").performSemanticsAction(SemanticsActions.OnClick)
+            assertEquals(17000L, store.point("elsewhere"))
+            compose.onNodeWithText("确认清除全部进度").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("返回影片目录").assertIsFocused()
+            assertEquals(0L, store.point("elsewhere"))
+            assertEquals(0L, store.point(otherId))
         } finally { controller.pause().stop().destroy() }
     }
 

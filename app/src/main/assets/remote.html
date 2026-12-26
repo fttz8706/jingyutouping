@@ -42,6 +42,15 @@ h1{font-size:24px;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-w
 .row span{margin-left:auto;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:14px}
 .row svg{width:21px;height:21px;flex:none;fill:none;stroke:#dce6f6;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .row:after{content:"";width:7px;height:7px;border:solid #acbcd0;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
+#picker{margin-bottom:12px}
+#pick:after{transform:rotate(135deg);margin:0 2px 4px}
+#pick[aria-expanded=true]:after{transform:rotate(-45deg);margin:4px 2px 0}
+#list{max-height:42vh;overflow:auto;overscroll-behavior:contain}
+#list button{display:flex;align-items:center;gap:14px;min-height:52px;width:100%;border-top:1px solid var(--line);text-align:left;overflow-wrap:anywhere;padding:10px 0;font-size:15px}
+#list button:before{content:attr(data-number);color:var(--muted);font-size:13px;width:23px;flex:none;text-align:center;font-variant-numeric:tabular-nums}
+#list button[aria-current]{opacity:1;color:var(--accent)}
+#list button[aria-current]:before{content:"▶";color:inherit}
+#hint{font-size:13px;color:var(--muted);padding:10px 0 16px}
 footer{font-size:12px;color:#99acc7;text-align:center;margin-top:22px}
 #tip{font-size:14px;color:var(--muted);margin:16px 0 32px}
 [hidden]{display:none!important}
@@ -87,6 +96,10 @@ footer{font-size:12px;color:#99acc7;text-align:center;margin-top:22px}
 <button id="toggle" aria-label="播放"><svg viewBox="0 0 36 36"><path id="symbol" d="M10 6l19 12-19 12z"/></svg></button>
 <button data-command="forward" aria-label="前进 15 秒"><svg viewBox="0 0 36 36"><path d="M25 4l6 6-6 6M31 10H18a12 12 0 1 0 11 17"/><path d="M10 20l3-2v9m10-9h-5v4q6-1 5 2.5Q23 28 18 27"/></svg></button>
 </div>
+<div class="options" id="picker" hidden>
+<button class="row" id="pick" aria-expanded="false" aria-controls="playlist"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h9M3 19h9M16 10l6 5-6 5z"/></svg>播放队列<span id="count"></span></button>
+<div id="playlist" hidden><div id="list"></div><div id="hint" role="status"></div></div>
+</div>
 <div class="options">
 <button class="row" data-command="audio"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6"/></svg>切换音轨<span id="audio"></span></button>
 <button class="row" data-command="subtitle"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h3m4 0h5M6 16h7m3 0h2"/></svg>切换字幕<span id="subtitle"></span></button>
@@ -104,7 +117,7 @@ history.replaceState(null,'','/');
 function store(value){secret=value;try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key)}catch{}}
 function clock(ms){const n=Math.floor(Math.max(0,ms)/1000),pad=x=>String(x).padStart(2,'0');return (n>=3600?Math.floor(n/3600)+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60)}
 function end(message){
- stopped=true;clearTimeout(timer);store('');movie=null;$('reconnect').hidden=true;
+ stopped=true;clearTimeout(timer);store('');movie=null;closeQueue();$('reconnect').hidden=true;
  document.body.classList.remove('linked');$('device').textContent='已断开';$('controls').hidden=true;$('quit').hidden=true;
  $('title').textContent='影片遥控';$('status').textContent=message;$('tip').hidden=false;
  $('tip').textContent='在电视播放影片时按上键，开启手机遥控，重新扫码。'
@@ -120,11 +133,47 @@ function progress(ms,duration){
  $('seek').value=Math.round(ratio*1000);
  $('seek').style.setProperty('--value',ratio*100+'%')
 }
+let queueRound=0;
+function closeQueue(){
+ queueRound++;$('playlist').hidden=true;$('pick').setAttribute('aria-expanded','false');
+ $('list').replaceChildren();$('hint').textContent=''
+}
+$('pick').onclick=async()=>{
+ if(!$('playlist').hidden)return closeQueue();
+ if(!movie||stopped||busy)return;
+ const id=++queueRound,{episode,queueSize,queueIndex}=movie;
+ $('pick').setAttribute('aria-expanded','true');$('playlist').hidden=false;$('hint').textContent='正在读取播放队列…';
+ try{
+  const r=await post('queue',{'X-Episode':episode});
+  if(id!==queueRound||stopped)return;
+  if([401,403,410].includes(r.status))return end('遥控授权已失效');
+  if(r.status===409){closeQueue();return refresh()}
+  if(!r.ok)throw Error();
+  const names=(await r.text()).split('\n');
+  if(id!==queueRound||movie?.episode!==episode||stopped)return;
+  if(names.length!==queueSize)throw Error();
+  names.forEach((name,i)=>{
+   const b=document.createElement('button');
+   b.textContent=name;b.dataset.number=i+1;
+   if(i===queueIndex){b.disabled=true;b.setAttribute('aria-current','true')}
+   else b.onclick=()=>{
+    if(id!==queueRound||movie?.episode!==episode||stopped||busy)return;
+    closeQueue();command('pick:'+i)
+   };
+   $('list').append(b)
+  });
+  $('hint').textContent='点选影片即可播放，有记录时自动续播。';
+  $('list').children[queueIndex].scrollIntoView({block:'nearest'});
+  $('picker').scrollIntoView({block:'nearest'})
+ }catch{if(id===queueRound)$('hint').textContent='读取未完成，请收起后重试。'}
+};
 function draw(s){
  if(stopped)return;
  $('reconnect').hidden=true;
  document.body.classList.add('linked');$('device').textContent='已连接电视';$('quit').hidden=false;
- if(movie?.episode!==s.episode)drag=null;
+ if(movie?.episode!==s.episode){drag=null;closeQueue()}
+ $('picker').hidden=!(s.queueSize>1);
+ $('count').textContent=s.queueSize>1?(s.queueIndex+1)+' / '+s.queueSize:'';
  movie=s.episode?s:null;$('controls').hidden=!movie;$('tip').hidden=!!movie;
  if(!movie){$('status').textContent='等待播放';$('title').textContent='请在电视上确认影片';$('tip').textContent='若有续播提示，请用电视遥控器选择。';return}
  $('title').textContent=s.title;
@@ -139,7 +188,7 @@ function draw(s){
 }
 function later(ms){clearTimeout(timer);if(!stopped&&!document.hidden)timer=setTimeout(refresh,ms)}
 function unreachable(){
- movie=null;drag=null;misses++;
+ movie=null;drag=null;misses++;closeQueue();
  document.body.classList.remove('linked');$('device').textContent='连接中断';
  $('controls').hidden=true;$('quit').hidden=false;$('tip').hidden=false;
  $('tip').textContent='请确认手机和电视连接同一家庭网络。若电视已退出播放或授权过期，请重新扫码。';
@@ -162,6 +211,7 @@ async function refresh(){
 }
 async function command(cmd){
  if(busy||!movie||stopped)return;
+ if(cmd==='next')closeQueue();
  busy=true;round++;clearTimeout(timer);
  try{
   const r=await post('action',{'X-Episode':movie.episode,'X-Command':cmd});

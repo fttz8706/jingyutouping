@@ -22,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.EOFException
+import kotlinx.coroutines.runBlocking
 
 class LibraryTest {
     private val home = Folder.parse("192.168.2.88", "家庭视频")
@@ -153,22 +154,69 @@ class LibraryMediaTest {
         val app = RuntimeEnvironment.getApplication()
         val store = LibraryStore(app)
         val favorite = Folder.parse("10.0.0.1", "Share/旅行")
-        store.favorite = favorite
+        app.getSharedPreferences("library", 0).edit()
+            .putString("host", favorite.host).putString("path", favorite.label).apply()
         assertFalse(store.autoplay)
         store.autoplay = true
         repeat(112) { store.record("film$it", 10000, 300000) }
         val next = LibraryStore(app)
-        assertEquals(favorite, next.favorite)
+        assertEquals(listOf(favorite), next.favorites)
         assertTrue(next.autoplay)
         assertEquals(100, app.getSharedPreferences("resume", 0).all.size)
         assertEquals(10000L, next.point("film111"))
         next.record("film111", 0, -1)
         assertEquals(10000L, next.point("film111"))
         next.clearHistory()
-        next.favorite = null
-        assertNull(store.favorite)
+        next.favorites = emptyList()
+        assertTrue(store.favorites.isEmpty())
         assertEquals(0L, store.point("film111"))
         assertEquals(setOf("autoplay"), app.getSharedPreferences("library", 0).all.keys)
+    }
+
+    @Test fun favoriteUpgradeKeepsOrderAndBoundsWithoutSavingCredentials() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("library", 0)
+        prefs.edit().putString("host", "192.168.0.1").putString("path", "Share/旅行").apply()
+        val store = LibraryStore(app)
+        val locations = (1..8).map { Folder.parse("192.168.0.$it", "Share/旅行") }
+        assertEquals(locations.first(), store.favorites.single())
+        store.favorites = store.favorites + locations
+        assertEquals(setOf("folders"), prefs.all.keys)
+        assertEquals(locations, LibraryStore(app).favorites)
+        assertThrows(IllegalArgumentException::class.java) {
+            store.favorites = locations + locations.first().child("春天")
+        }
+        store.favorites = locations.reversed()
+        val valid = prefs.getString("folders", null)
+        prefs.edit().putString("folders", "broken\n10.1.1.1/..\n$valid\n$valid").apply()
+        assertEquals(locations.reversed(), LibraryStore(app).favorites)
+        store.favorites = emptyList()
+        assertTrue(prefs.all.isEmpty())
+    }
+
+    @Test fun recentMatchesOnlyCurrentLoginAndUnchangedFilesInTheListedFolder() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val store = LibraryStore(app)
+        val folder = Folder.parse("10.0.0.1", "Share/旅行")
+        val first = Entry("春天.mp4", false, 10, 42)
+        val second = first.copy(name = "冬天.mp4")
+        val firstId = first.identity(folder, "guest")
+        val secondId = second.identity(folder, "guest")
+        val prefs = app.getSharedPreferences("resume", 0)
+        prefs.edit().putString(firstId, "500:15000").putString(secondId, "100:12000").apply()
+        val catalog = Catalog(listOf(first, second))
+        val matches = store.recent(folder, "guest", catalog)
+        assertEquals(listOf(first, second), matches.map { it.entry })
+        assertEquals(15000L, matches.first().position)
+        assertTrue(store.recent(folder, "guest2", catalog).isEmpty())
+        assertTrue(store.recent(folder.child("海边"), "guest", catalog).isEmpty())
+        assertTrue(store.recent(folder.copy(host = "10.0.0.2"), "guest", catalog).isEmpty())
+        assertTrue(store.recent(folder, "guest", Catalog(listOf(first.copy(modified = 43)))).isEmpty())
+        store.forget(firstId)
+        assertEquals(second, store.recent(folder, "guest", catalog).single().entry)
+        assertEquals(setOf(secondId), prefs.all.keys)
+        store.record(secondId, 99700, 100000)
+        assertTrue(store.recent(folder, "guest", catalog).isEmpty())
     }
 
     @Test fun media3ReadsOnlyRequestedRangesAndReleasesOnEverySeek() {

@@ -3,22 +3,42 @@ package io.github.jqssun.airplay.library
 
 import android.content.Context
 import androidx.core.content.edit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+internal data class ResumeRow(val entry: Entry, val id: String, val position: Long, val savedAt: Long)
 
 /** Only explicit preferences and bounded, opaque resume records. */
 internal class LibraryStore(context: Context) {
     private val settings = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val history = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
 
-    var favorite: Folder?
+    // The first entry is the default. Folder validation rejects control characters, including
+    // the line separator below. Retain the original host/path keys until the first edit.
+    var favorites: List<Folder>
         get() {
-            val host = settings.getString("host", null) ?: return null
-            val path = settings.getString("path", null) ?: return null
-            return runCatching { Folder.parse(host, path) }.getOrNull()
+            val saved = settings.getString("folders", null)
+            if (saved == null) {
+                val host = settings.getString("host", null) ?: return emptyList()
+                val path = settings.getString("path", null) ?: return emptyList()
+                return listOfNotNull(runCatching { Folder.parse(host, path) }.getOrNull())
+            }
+            return saved.lineSequence().filter { '/' in it }.mapNotNull { row ->
+                runCatching { Folder.parse(row.substringBefore('/'), row.substringAfter('/')) }.getOrNull()
+            }.distinct().take(MAX_FOLDERS).toList()
         }
-        set(value) = settings.edit {
-            putString("host", value?.host)
-            putString("path", value?.label)
+        set(value) {
+            val entries = value.distinct()
+            require(entries.size <= MAX_FOLDERS)
+            settings.edit {
+                remove("host")
+                remove("path")
+                if (entries.isEmpty()) remove("folders")
+                else putString("folders", entries.joinToString("\n") { "${it.host}/${it.label}" })
+            }
         }
+
+    companion object { const val MAX_FOLDERS = 8 }
 
     var autoplay: Boolean
         get() = settings.getBoolean("autoplay", false)
@@ -54,5 +74,23 @@ internal class LibraryStore(context: Context) {
         }
     }
 
+    /** Resolve only files already listed by this login. No extra SMB reads or stored file names. */
+    suspend fun recent(folder: Folder, account: String, catalog: Catalog): List<ResumeRow> {
+        val snapshot = history.all
+        if (snapshot.isEmpty()) return emptyList()
+        val matches = mutableListOf<ResumeRow>()
+        for (entry in catalog.items) {
+            currentCoroutineContext().ensureActive()
+            if (!entry.isVideo) continue
+            val id = entry.identity(folder, account)
+            val record = snapshot[id] as? String ?: continue
+            val time = record.substringBefore(':').toLongOrNull() ?: continue
+            val point = record.substringAfter(':', "").toLongOrNull() ?: continue
+            if (point > 0) matches.add(ResumeRow(entry, id, point, time))
+        }
+        return matches.sortedByDescending { it.savedAt }
+    }
+
+    fun forget(id: String) = history.edit { remove(id) }
     fun clearHistory() = history.edit { clear() }
 }
