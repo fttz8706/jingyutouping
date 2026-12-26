@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.util.Date
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP }
 private data class Link(val ip: String = "", val wired: Boolean = false)
 private fun network(context: Context): Link = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -162,7 +162,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     }
     BackHandler(page != Page.HOME) { back() }
     LaunchedEffect(page, grant, running) {
-        if (page != Page.PHOTO && page != Page.CHECK && page != Page.LIBRARY) focus.requestFocusUntilLanded()
+        if (page !in listOf(Page.PHOTO, Page.CHECK, Page.LIBRARY, Page.CLIP)) focus.requestFocusUntilLanded()
+    }
+    if (page == Page.CLIP) {
+        ClipScreen(link.ip, display) { back() }
+        return@TelevisionFrame
     }
     if (page == Page.LIBRARY) {
         LibraryScreen(link.ip) { back() }
@@ -229,6 +233,9 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             CastButton("家庭媒体库", Icons.Rounded.Movie, target(Page.LIBRARY)) {
                 if (grant) onLocalNetwork() else open(Page.LIBRARY)
             }
+            CastButton("扫码发视频", Icons.Rounded.PlayArrow, target(Page.CLIP)) {
+                if (grant) onLocalNetwork() else open(Page.CLIP)
+            }
             CastButton("设置", Icons.Rounded.Settings, target(Page.SETTINGS)) { open(Page.SETTINGS) }
         }
     }
@@ -253,7 +260,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Page.HELP -> {
                 Tip(Icons.Rounded.Devices, "整屏镜像", "iPhone 从右上角下拉，Mac 点击菜单栏的控制中心。打开屏幕镜像，选择「$display」。")
                 Tip(Icons.Rounded.Movie, "视频和音乐", "播放时轻点隔空播放图标，选择这台电视。没有入口时可尝试屏幕镜像。")
-                Tip(Icons.Rounded.PhotoLibrary, "相册与轮播", "在首页选择照片轮播，用 iPhone 扫码或在 Mac 打开电视显示的网址。")
+                Tip(Icons.Rounded.PhotoLibrary, "照片和短片", "在首页选择照片轮播或扫码发视频。用 iPhone 扫码，或在 Mac 打开电视显示的网址。")
                 CastButton("知道了", Icons.Rounded.Check, Modifier.focusRequester(focus)) { back() }
             }
             Page.QUALITY -> {
@@ -302,7 +309,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.5 预览   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.6 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.DEVICES -> {
                 CastButton("防抢投", Icons.Rounded.Devices, first,

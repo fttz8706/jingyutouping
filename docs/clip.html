@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 扫码发视频</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#162c45;background:#fff;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,#081832eb,#0d214639),url(../app/src/main/res/drawable-nodpi/bay.png) center 60%/cover;color:white;padding:31px 50px 34px}
+.brand,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}
+.brand b{color:#ffcfad}
+h1{font-size:34px;line-height:1.35;margin:19px 0 5px;letter-spacing:1px}
+header p{color:#dceaff;margin:0}
+main{padding:28px 50px 18px}
+h2{font-size:21px;margin:0 0 8px;line-height:1.45}
+p{margin:0 0 15px}
+.tour{display:grid;grid-template-columns:222px auto;gap:32px;align-items:center}
+.tour img{display:block;width:100%;border-radius:21px}
+h3{font-size:17px;display:flex;gap:9px;align-items:center;margin:0 0 6px}
+h3 span{display:inline-grid;place-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:#173e69;color:#fff;font-size:13px}
+.tour p:last-child{margin-bottom:0}
+.tour p{line-height:1.65}
+dl{margin:0;display:grid;grid-template-columns:116px auto}
+dt,dd{margin:0;border-top:1px solid #dfe7ef;padding:8px 0}
+dt{font-weight:600;color:#244e7e}
+.keys{margin-top:20px}
+aside{padding:14px 17px;border-radius:15px;background:#eff5fb;line-height:1.7;font-size:14px;margin-top:12px}
+footer{font-size:12px;color:#5d7290;margin-top:16px;letter-spacing:0}
+@media screen and (max-width:620px){header,main{padding:22px}.tour{display:flex;flex-direction:column-reverse;gap:20px}.tour img{max-width:222px}dl{grid-template-columns:88px auto}h1{font-size:27px}footer{flex-wrap:wrap}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏　/　扫码发视频</b><span>1.6 预览版</span></div>
+<h1>把短片送到电视，传完就能锁屏</h1>
+<p>Redmi 电视安装 JingyuCast-1.6.0-alpha1.apk，打开「镜屿投屏预览」。</p>
+</header>
+<main>
+<section class="tour">
+<img src="clip-mobile.png" alt="iPhone 发送短片页面">
+<div>
+<h3><span>1</span>在电视上打开「扫码发视频」</h3>
+<p>电视和手机或电脑连入同一个家庭网络。一次只连接一台发送设备，配对码两分钟内有效。</p>
+<h3><span>2</span>从 iPhone 或 Mac 连接</h3>
+<p>用 iPhone 相机扫码，或在 Mac 浏览器输入电视显示的完整网址，再输入 6 位配对码。</p>
+<h3><span>3</span>选择短片，点「发送到电视」</h3>
+<p>支持 MP4、MOV 和 M4V 文件，单片最多 256 MiB、10 分钟。传输期间请保持网页在前台。手机和电视都能查看进度。</p>
+<h3><span>4</span>看到「视频已送达电视」后可锁屏</h3>
+<p>电视会尝试自动播放。若无法解码，请试用 H.264 视频和 AAC 音频的普通 MP4。长视频可使用家庭媒体库。</p>
+</div>
+</section>
+<section class="keys">
+<h2>用电视遥控器接着看</h2>
+<dl>
+<dt>确认键</dt><dd>暂停或继续播放。片尾按确认键可从头重播。</dd>
+<dt>左右键</dt><dd>向前或向后跳转 10 秒。播放进度只在本次打开时保留。</dd>
+<dt>上键</dt><dd>清理当前短片，换一个配对码。重新扫码即可发送下一段。</dd>
+<dt>返回键</dt><dd>退出并清理电视上的临时文件。发送设备里的原片保留。</dd>
+</dl>
+</section>
+<aside><b>发送中断时</b>　保留当前网页。自动重试三次后仍未恢复，检查网络并点「继续发送」。如页面已刷新，请清除未完成的传输再选片。连续五分钟未传输，电视会关闭接收。仅在可信局域网使用，视频通过明文 HTTP 传输。</aside>
+<footer><span>镜屿投屏　1.6.0-alpha1</span><span>iPhone　/　Mac Pro　/　Mac mini　→　Redmi 电视</span></footer>
+</main>
+</html>

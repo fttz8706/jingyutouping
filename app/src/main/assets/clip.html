@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#091629">
+<title>镜屿投屏 · 扫码发视频</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#091629;--sky:#b8cbe1;--warm:#ffca9e;--sea:#89e2cc}
+body{margin:0;background:radial-gradient(ellipse at 92% 5%,#1b395a,transparent 55%),var(--ink);min-height:100vh;min-height:100svh;color:#f5f8ff;font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",sans-serif}
+main{max-width:510px;margin:auto;padding:calc(25px + env(safe-area-inset-top)) clamp(18px,6vw,30px) calc(25px + env(safe-area-inset-bottom))}
+header,.line,.steps{display:flex;align-items:center;gap:10px}
+header{font-weight:600}
+#link{margin-left:auto;font-size:13px;font-weight:450;color:var(--sky)}
+#link:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:100%;margin:0 8px 1px 0}
+#link.on{color:var(--sea)}
+.cover{width:100%;display:block;border-radius:22px;margin:30px auto 24px}
+h1{font-size:clamp(25px,7vw,31px);font-weight:650;margin:0 0 9px;letter-spacing:.2px}
+p{font-size:15px;color:var(--sky);margin:0}
+section,form{margin:21px 0 0}
+button,input{display:block;width:100%;min-height:52px;padding:13px 15px;font:inherit;border-radius:15px;border:0}
+button{cursor:pointer;font-weight:600;color:var(--ink);background:var(--warm);touch-action:manipulation}
+button:disabled{opacity:.5;cursor:default}
+button:enabled:active{transform:scale(.985)}
+.secondary{background:#ffffff0c;color:#e4ecfb;font-size:15px;font-weight:500}
+input{background:#ffffff0c;border:1px solid #ffffff35;text-align:center;font-size:22px;letter-spacing:.25em;font-variant-numeric:tabular-nums;margin:8px 0 14px}
+input::placeholder{font-size:16px;letter-spacing:.5px;color:#b8cbe1}
+:focus-visible{outline:3px solid white;outline-offset:3px}
+label{font-size:14px;color:var(--sky)}
+#panel{background:#152943;border:1px solid #ffffff14;padding:18px;border-radius:18px;margin-bottom:15px}
+#fileName{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600}
+.line{justify-content:space-between;color:#bfcee1;font-size:14px;margin-top:6px;font-variant-numeric:tabular-nums}
+#percent{color:var(--sea)}
+progress{width:100%;appearance:none;-webkit-appearance:none;margin:12px 0 0;height:6px;border:0;overflow:hidden;background:#324963;border-radius:6px;display:block}
+progress::-webkit-progress-bar{background:#324963}progress::-webkit-progress-value{background:var(--sea)}progress::-moz-progress-bar{background:var(--sea)}
+#buttons{display:flex;gap:11px}
+#buttons button{flex:1}
+#message{margin:13px 0 0;font-size:14px;color:var(--warm)}
+h2{font-size:16px;font-weight:550;margin:0 0 5px}
+aside{margin-top:27px;padding:18px;border-radius:17px;background:#ffffff08;border:1px solid #ffffff10}
+aside p,footer{font-size:14px}
+footer{margin:22px 0 0;color:#9db3cc;font-size:13px}
+[hidden],#message:empty{display:none!important}
+@media(max-height:670px){.cover{width:74%;margin:16px auto}aside{margin-top:14px}}
+</style>
+<main>
+<header><svg width="31" height="29" viewBox="0 0 36 32" fill="none" aria-hidden="true"><path d="M9 24H6Q2 24 2 20V7Q2 3 6 3H30Q34 3 34 7V20Q34 24 30 24H27" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/><path d="M18 15L9 29H27Z" fill="#ffc998"/><circle cx="18" cy="10" r="2.5" fill="#ffc998"/></svg>镜屿投屏<span id="link">等待配对</span></header>
+<svg class="cover" viewBox="0 0 360 144" fill="none" aria-hidden="true">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#234368"/><stop offset=".65" stop-color="#ce958c"/><stop offset="1" stop-color="#ffcf99"/></linearGradient>
+  <linearGradient id="water" x2="0" y2="1"><stop stop-color="#4a7290"/><stop offset="1" stop-color="#142d4d"/></linearGradient>
+  <clipPath id="screen"><rect x="100" y="19" width="174" height="97" rx="5"/></clipPath>
+ </defs>
+ <rect width="360" height="144" fill="#142b49"/>
+ <g stroke="#375172"><path d="M0 92Q55 62 116 88T245 86T360 77M0 102Q55 72 116 98T245 96T360 87M0 112Q55 82 116 108T245 106T360 97"/></g>
+ <path d="M188 116v10m-30 0h60" stroke="#90accb" stroke-width="4" stroke-linecap="round"/>
+ <rect x="96" y="15" width="182" height="105" rx="8" stroke="#a7c2e1" stroke-width="2" fill="#09162a"/>
+ <g clip-path="url(#screen)">
+  <rect x="100" y="19" width="174" height="97" fill="url(#sky)"/>
+  <circle cx="228" cy="64" r="17" fill="#ffe2a9"/>
+  <path d="M98 58l34-11 23 14 33 8 22 11 42-15 28 5v20H98" fill="#535e7b"/>
+  <path d="M100 64l38-1 32 15 24 2 35 7 30-17 25 3v25H99" fill="#2a465f"/>
+  <rect x="99" y="84" width="180" height="35" fill="url(#water)"/>
+  <path d="M212 88h29m-23 4h17m-11 5h12m-14 6h8" stroke="#ffc89d" stroke-linecap="round"/>
+  <circle cx="187" cy="68" r="19" fill="#081429" fill-opacity=".65"/><path d="M182 58v20l15-10Z" fill="#fff"/>
+ </g>
+ <rect x="58" y="52" width="43" height="78" rx="9" fill="#0b1a31" stroke="#bdd5eb" stroke-width="2"/>
+ <rect x="62" y="56" width="35" height="70" rx="5" fill="#25486b"/>
+ <path d="M79 104V79m-8 8 8-8 8 8" stroke="#ffd1a1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M75 60h9" stroke="#0b1a31" stroke-width="3" stroke-linecap="round"/>
+ <path d="M79 45Q93 14 134 44" stroke="#ffd1a1" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="2 6"/>
+ <path d="M133 37l5 10-11-1" stroke="#ffd1a1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<h1 id="title">连接客厅的电视</h1>
+<p id="intro">打开电视上的「扫码发视频」，输入屏幕上的配对码。</p>
+<form id="pair">
+<label for="code">电视配对码</label>
+<input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required placeholder="6 位数字">
+<button id="connect">连接电视</button>
+</form>
+<section id="transfer" hidden>
+<input hidden type="file" id="file" accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v">
+<div id="panel" hidden>
+<strong id="fileName"></strong>
+<div class="line"><span id="size"></span><span id="percent"></span></div>
+<progress id="progress" max="100" value="0" aria-label="已发送"></progress>
+</div>
+<div id="buttons">
+<button id="pick">选择视频</button>
+<button id="send" hidden>发送到电视</button>
+<button id="cancel" class="secondary" hidden>取消发送</button>
+</div>
+</section>
+<p id="message" role="status" aria-live="polite"></p>
+<aside><h2 id="tip">让电视自己播放</h2>
+<p id="help">发送时请保持此页在前台。传完后可以锁屏或离开，播放由电视遥控器接管。</p></aside>
+<footer>仅限可信局域网，使用明文 HTTP。视频临时保存在电视，退出短片页后清理。</footer>
+</main>
+<script nonce="__NONCE__">
+'use strict';
+const el = id => document.getElementById(id);
+const show = (id, on) => { el(id).hidden = !on; };
+const text = (id, value) => { el(id).textContent = value; };
+const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+const remember = (name, value) => {
+  try {
+    if (value === undefined) return sessionStorage.getItem('clip.' + name);
+    if (value) sessionStorage.setItem('clip.' + name, value);
+    else sessionStorage.removeItem('clip.' + name);
+  } catch (_) {} // Private browsing may disallow storage. The active page can still transfer.
+};
+const client = remember('client') || id();
+remember('client', client);
+let token = remember('token'), state, selected, transfer, controller, operation = 0;
+const messages = {
+  space:'电视可用空间不足。请清理空间，或换一个小些的视频。',
+  disk:'电视暂时无法保存视频，请检查可用空间。',
+  duration:'视频超过 10 分钟，请截短后再试。',
+  format:'没有识别到可播放的视频，请换用普通 MP4、MOV 或 M4V 文件。',
+  missing:'电视的临时文件已清理，请重新发送。'
+};
+const amount = n => (n / 1048576).toFixed(1) + ' MiB';
+const fail = status => Object.assign(new Error('HTTP ' + status), {status});
+async function request(path, headers = {}, body) {
+  const c = new AbortController();
+  controller = c;
+  const timeout = setTimeout(() => c.abort(), 15000);
+  try {
+    const res = await fetch('/' + path, {
+      method:'POST', cache:'no-store', credentials:'omit', redirect:'error', signal:c.signal,
+      headers: path === 'pair' ? headers : {'x-session':token,...headers}, body
+    });
+    if (!res.ok) throw fail(res.status);
+    return path === 'pair' ? await res.text() : await res.json();
+  } finally {
+    clearTimeout(timeout);
+    if (controller === c) controller = null;
+  }
+}
+function disconnected(message) {
+  operation++;
+  token = null;
+  remember('token',null);
+  selected = null;
+  show('transfer',false);
+  show('pair',true);
+  el('link').className = '';
+  text('link','等待配对');
+  text('title','重新连接电视');
+  text('intro','在电视重新打开「扫码发视频」，再扫码或输入新的配对码。');
+  text('message',message);
+}
+function progress(bytes, size) {
+  const percent = Math.floor(100 * bytes / size);
+  el('progress').value = percent;
+  text('size',amount(bytes) + ' / ' + amount(size));
+  text('percent',percent + '%');
+}
+function choose(message = '') {
+  selected = null;
+  transfer = null;
+  el('file').value = '';
+  show('pick',true);
+  el('pick').className = '';
+  text('pick','选择视频');
+  show('send',false);
+  show('cancel',false);
+  show('panel',false);
+  text('title','把短片送到电视');
+  text('intro','一次发送一个 MP4、MOV 或 M4V 视频，最多 256 MiB、10 分钟。');
+  text('message',message);
+}
+function done(result) {
+  operation++;
+  selected = null;
+  el('file').value = '';
+  show('panel',true);
+  show('buttons',false);
+  progress(result.total,result.total);
+  text('link','发送完成');
+  text('title','视频已送达电视');
+  text('intro','现在可以关闭此页。播放效果取决于电视支持的视频格式。');
+  text('message','');
+  text('tip','使用电视遥控器');
+  text('help','按确认键暂停或重播，左右键跳转 10 秒。按上键换片并重新配对，返回退出并清理视频。');
+}
+async function connect(code) {
+  if (el('connect').disabled) return;
+  el('connect').disabled = true;
+  text('message','正在连接电视…');
+  try {
+    if (code) {
+      token = await request('pair',{'x-code':code,'x-client':client});
+      remember('token',token);
+      el('code').value = '';
+    }
+    state = await request('status');
+    el('link').className = 'on';
+    text('link','已连接电视');
+    show('pair',false);
+    show('transfer',true);
+    choose();
+    if (state.transfer) {
+      transfer = state.transfer;
+      text('fileName','本次视频');
+      if (state.ready) return done(state);
+      show('pick',false);
+      show('cancel',true);
+      show('panel',true);
+      progress(state.received,state.total);
+      text('title','上次传输尚未完成');
+      text('intro','刷新后浏览器无法继续读取原文件。请先清除未完成的传输，再重新选择视频。');
+      text('cancel','清除未完成的传输');
+    }
+  } catch (error) {
+    const reason = {403:'配对码不正确，请检查电视上的数字。',409:'已有设备连接，请在电视重新打开此功能。',429:'尝试过多，请等待 30 秒。'};
+    if ([401,410].includes(error.status)) disconnected('配对已失效。');
+    else text('message',reason[error.status] || '连接失败。请检查局域网后重试。');
+  } finally { el('connect').disabled = false; }
+}
+el('pair').onsubmit = e => { e.preventDefault(); connect(el('code').value); };
+el('pick').onclick = () => el('file').click();
+el('file').onchange = () => {
+  const f = el('file').files[0];
+  if (!f) return;
+  if (!f.size || !/\.(mp4|mov|m4v)$/i.test(f.name)) return choose('请选择非空的 MP4、MOV 或 M4V 文件。');
+  if (f.size > state.max) return choose('文件超过 256 MiB，请选择短片。');
+  selected = f;
+  transfer = id();
+  text('fileName',f.name);
+  text('message','');
+  text('pick','重新选择');
+  el('pick').className = 'secondary';
+  show('panel',true);
+  progress(0,f.size);
+  show('send',true);
+  text('send','发送到电视');
+};
+// Every retry consults the TV's committed offset. A lost response never appends a block twice.
+async function send() {
+  if (!selected || el('send').hidden) return;
+  const job = ++operation, file = selected, revision = state.revision;
+  const headers = {'x-transfer':transfer,'x-revision':String(revision)};
+  show('pick',false);
+  show('send',false);
+  show('cancel',true);
+  text('cancel','取消发送');
+  text('title','正在发送视频');
+  text('intro','请保持页面在前台，传完后电视会自动播放。');
+  text('message','');
+  let failed = 0, sync = true;
+  while (job === operation) {
+    try {
+      let next;
+      if (sync) next = await request('status');
+      else if (!state.transfer) next = await request('begin',{...headers,'x-size':String(file.size)});
+      else if (state.received < file.size) {
+        const start = state.received;
+        next = await request('chunk',{...headers,'x-offset':String(start)},file.slice(start,start + state.chunk));
+      } else next = await request('finish',headers);
+      if (job !== operation) return;
+      if (next.revision !== revision || next.transfer && next.transfer !== transfer) {
+        state = next;
+        if (next.transfer) return disconnected('另一页面已更改传输，请查看电视。');
+        return choose(messages[next.error] || '传输已重置，请重新选择。');
+      }
+      if (next.ready) return done(next);
+      if (!sync || next.received > state.received) failed = 0;
+      state = next;
+      sync = false;
+      progress(next.received,file.size);
+      text('message',next.received === file.size ? '电视正在检查视频…' : '');
+    } catch (error) {
+      if (job !== operation) return;
+      if ([401,410].includes(error.status)) return disconnected('配对已失效。');
+      if (++failed > 3) {
+        text('title','发送已暂停');
+        text('intro','请检查局域网。保留此页面，连接恢复后可以从电视收到的位置继续。');
+        text('message','连续 5 分钟未传输，电视将清理临时文件。');
+        text('send','继续发送');
+        show('send',true);
+        return;
+      }
+      sync = true;
+      text('message','正在重新连接电视 · ' + failed + '/3');
+      await new Promise(resolve => setTimeout(resolve, 500 * (2 ** (failed - 1))));
+    }
+  }
+}
+el('send').onclick = send;
+el('cancel').onclick = async () => {
+  const job = ++operation;
+  controller?.abort();
+  show('send',false);
+  el('cancel').disabled = true;
+  text('message','正在清理…');
+  try {
+    const headers = {'x-transfer':transfer,'x-revision':String(state.revision)};
+    let next;
+    try { next = await request('cancel',headers); }
+    catch (_) { next = await request('status'); }
+    if (job !== operation) return;
+    if (next.ready) return done(next);
+    if (next.transfer || state.revision === next.revision) throw fail(409);
+    state = next;
+    choose('已取消发送。');
+  } catch (error) {
+    if ([401,410].includes(error.status)) return disconnected('配对已失效。');
+    text('message','尚未确认清理。请再次取消，或在电视按返回键退出。');
+    text('cancel','重试取消');
+  } finally { el('cancel').disabled = false; }
+};
+const code = location.hash.slice(1);
+if (location.hash) history.replaceState(null,'',location.pathname);
+if (/^\d{6}$/.test(code)) connect(code);
+else if (token) connect();
+</script>
+</html>

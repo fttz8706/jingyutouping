@@ -14,6 +14,9 @@ import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.service.CastControl
 import io.github.jqssun.airplay.service.PairingRequests
 import io.github.jqssun.airplay.ui.CastActions
+import io.github.jqssun.airplay.ui.ClipProgress
+import io.github.jqssun.airplay.ui.ClipScreen
+import io.github.jqssun.airplay.clip.ClipState
 import io.github.jqssun.airplay.ui.MirrorViewport
 import io.github.jqssun.airplay.ui.PairingPanel
 import io.github.jqssun.airplay.ui.MusicScreen
@@ -384,6 +387,54 @@ class TvSmokeTest {
             compose.onNodeWithText("返回影片").assertIsDisplayed()
             compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithText(film.name).assertIsFocused()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun openVideoTransferAndRestoreHomeFocus() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val tv = controller.get()
+            compose.onNodeWithText("扫码发视频").assertIsDisplayed()
+            compose.onNodeWithText("设置").assertIsDisplayed()
+            compose.onNodeWithText("启动接收").performKeyInput { repeat(4) { pressKey(Key.DirectionRight) } }
+            compose.onNodeWithText("扫码发视频").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("扫码发视频   /", substring = true).assertIsDisplayed()
+            compose.runOnIdle { tv.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("扫码发视频").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+            compose.onNodeWithText("设置").assertIsFocused()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun videoTransferOffersRetryAndShowsCommittedBytes() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val state = mutableStateOf<ClipState?>(null)
+            compose.runOnIdle {
+                controller.get().setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            val snapshot = state.value
+                            if (snapshot == null) ClipScreen("", "客厅电视") {} else ClipProgress(snapshot)
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("重新连接").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("请先将电视接入局域网", substring = true).assertIsDisplayed()
+            compose.runOnIdle { state.value = ClipState(paired = true, received = 524288L, total = 1048576L) }
+            compose.onNodeWithText("50%    ·    512 / 1024 KiB").assertIsDisplayed()
+            compose.runOnIdle { state.value = ClipState(paired = true, error = "space") }
+            compose.onNodeWithText("电视可用空间不足", substring = true).assertIsDisplayed()
         } finally {
             controller.pause().stop().destroy()
         }
