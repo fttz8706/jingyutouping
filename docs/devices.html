@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 设备切换与投屏控制</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#162c45;background:#fff;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,#081832eb,#0d214639),url(../app/src/main/res/drawable-nodpi/bay.png) center 60%/cover;color:white;padding:31px 50px 34px}
+.brand,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}
+.brand b{color:#ffcfad}
+h1{font-size:34px;line-height:1.35;margin:19px 0 5px;letter-spacing:1px}
+header p{color:#dceaff;margin:0}
+main{padding:28px 50px 18px}
+h2{font-size:21px;margin:0 0 8px;line-height:1.45}
+p{margin:0 0 15px}
+.tour{display:grid;grid-template-columns:222px auto;gap:32px;align-items:center}
+.tour img{display:block;width:100%;border-radius:21px}
+h3{font-size:17px;display:flex;gap:9px;align-items:center;margin:0 0 6px}
+h3 span{display:inline-grid;place-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:#173e69;color:#fff;font-size:13px}
+.tour p:last-child{margin-bottom:0}
+.tour p{line-height:1.65}
+dl{margin:0;display:grid;grid-template-columns:116px auto}
+dt,dd{margin:0;border-top:1px solid #dfe7ef;padding:8px 0}
+dt{font-weight:600;color:#244e7e}
+.keys{margin-top:20px}
+aside{padding:14px 17px;border-radius:15px;background:#eff5fb;line-height:1.7;font-size:14px;margin-top:12px}
+footer{font-size:12px;color:#5d7290;margin-top:16px;letter-spacing:0}
+@media screen and (max-width:620px){header,main{padding:22px}.tour{display:flex;flex-direction:column-reverse;gap:20px}.tour img{max-width:222px}dl{grid-template-columns:88px auto}h1{font-size:27px}footer{flex-wrap:wrap}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏　/　设备管理</b><span>1.5 预览版</span></div>
+<h1>从 iPhone 换到 Mac 投屏</h1>
+<p>Redmi 电视安装 JingyuCast-1.5.0-alpha1.apk，打开「镜屿投屏预览」。</p>
+</header>
+<main>
+<section class="tour">
+<img src="diagnostics-mobile.png" alt="手机扫码后的连接诊断页面">
+<div>
+<h3><span>1</span>找到「本次投屏」</h3>
+<p>屏幕镜像时按遥控器上键或返回键。听音乐时先恢复正常播放画面，再按返回键。视频直投时按确认键，选顶部的设备图标。</p>
+<h3><span>2</span>让出电视</h3>
+<p>选择「结束投屏，换设备」。等电视回到等待页，记下屏幕上的接收端名称。需要继续用原设备时，选择「继续投屏」即可。</p>
+<h3><span>3</span>从下一台设备连接</h3>
+<p>确认 Mac 与电视在同一家庭网络，在控制中心打开「屏幕镜像」或「声音」，选电视名称。若出现验证码请求，请在发送设备上输入电视显示的数字。</p>
+<h3><span>4</span>找不到电视时检查连接</h3>
+<p>在电视「设置 → 连接诊断」选择「扫码测试连接」。iPhone 相机扫码打开左图，点「开始检测」。如能访问电视却看不到电视名称，返回诊断页刷新设备广播。</p>
+</div>
+</section>
+<section class="keys">
+<h2>遥控器上的常用操作</h2>
+<dl>
+<dt>暂时遮挡</dt><dd>镜像时按确认键遮挡并静音，再按一次恢复。音乐页的暗屏保留声音。</dd>
+<dt>避免被打断</dt><dd>在「设置 → 设备切换与配对」里保持「防抢投」开启。换设备前先结束本次投屏。</dd>
+<dt>确认验证码</dt><dd>开启「显示前确认」。收到请求后选「允许显示」，或选「取消请求」。无需验证码的连接不会出现确认提示。</dd>
+<dt>唤醒电视</dt><dd>等待电视取得网络地址并重新发布名称。镜像若已断开，请在发送端重新选择电视。</dd>
+</dl>
+</section>
+<aside><b>遮挡时镜像仍在传输。</b> 输入密码或打开敏感资料前请先断开。网络诊断页面仅在可信局域网使用。测试样本从电视发往手机，结果包含设备处理时间，适合在同一台设备上对比。退出诊断或两分钟后链接失效。</aside>
+<footer><span>镜屿投屏　1.5.0-alpha1</span><span>iPhone　/　Mac Pro　/　Mac mini　→　Redmi 电视</span></footer>
+</main>
+</html>

@@ -6,17 +6,19 @@ import struct
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-apk = root / "dist/JingyuCast-1.4.0-alpha1.apk"
+apk = root / "dist/JingyuCast-1.5.0-alpha1.apk"
 with zipfile.ZipFile(apk) as bundle:
     assert bundle.testzip() is None
     assert bundle.read("assets/album.html") == (root/"app/src/main/assets/album.html").read_bytes()
     assert bundle.read("assets/remote.html") == (root/"app/src/main/assets/remote.html").read_bytes()
+    assert bundle.read("assets/diagnostics.html") == (root/"app/src/main/assets/diagnostics.html").read_bytes()
     dex = b''.join(bundle.read(f) for f in bundle.namelist() if f.endswith(".dex"))
     for cls in ("MainActivity", "service/AirPlayService", "bridge/NativeBridge", "photo/PhotoServer", "photo/PhotoAlbum", "ui/HarborKt", "renderer/PlaybackRecovery", "discovery/Publications", "discovery/LinkProbe", "renderer/MirrorHealth", "library/SmbLibrary", "library/MovieSource", "ui/LibraryScreenKt", "ui/LibraryMovieKt", "library/Subtitles", "library/MovieQueue", "library/MovieRemote", "ui/MovieControlsKt"):
         assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex
     assert b"Lcom/hierynomus/smbj/SMBClient;" in dex
     assert b"library/MovieRecovery;" in dex and b"library/MovieHealth;" in dex
     assert b"audio/MusicSleepTimer;" in dex and b"ui/MusicScreenKt;" in dex
+    assert b"service/CastControl;" in dex and b"ui/CastActionsKt;" in dex and b"discovery/LinkRecovery;" in dex
     assert b"LibraryLoopbackTest" not in dex
     assert not any(name.endswith(('.pem', '.jks', '.p12')) for name in bundle.namelist())
     bridge = (root/"app/src/main/kotlin/io/github/jqssun/airplay/bridge/NativeBridge.kt").read_text()

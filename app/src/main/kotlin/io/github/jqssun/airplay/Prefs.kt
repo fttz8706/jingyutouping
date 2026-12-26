@@ -102,6 +102,7 @@ object Prefs {
     val OVERSCANNED = bool("overscanned", false, restart = true)
     val REQUIRE_PIN = bool("require_pin", true, restart = true)
     val ALLOW_NEW_CONN = bool("allow_new_conn", false, restart = true)
+    val CONFIRM_PIN = bool("confirm_pin", false)
     val AUDIO_LATENCY_MS = int("audio_latency_ms", -1, -1..1000, restart = true)
     val DEBUG_ENABLED = bool("debug_enabled", false)
     val DEVELOPER_OPTIONS = bool("developer_options", false)

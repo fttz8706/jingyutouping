@@ -25,8 +25,17 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var records = emptyList<MdnsService>()
     private var released = false
-    private var link: String? = null
-    private val refresh = Runnable { if (!released) publications.replace(records) }
+    private val recovery = LinkRecovery(::currentLink, ::schedule) { online ->
+        publications.replace(if (online) records else emptyList())
+    }
+
+    private fun currentLink(): String? = runCatching {
+        val n = cm?.activeNetwork ?: return@runCatching null
+        val addr = cm.getLinkProperties(n)?.linkAddresses?.firstOrNull {
+            it.address is Inet4Address && !it.address.isLoopbackAddress && !it.address.isAnyLocalAddress
+        }
+        addr?.let { "$n/$it" }
+    }.getOrNull()
 
     private fun schedule(delayMs: Long, task: () -> Unit): () -> Unit {
         val runnable = Runnable { if (!released) task() }
@@ -35,11 +44,8 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
     }
 
     // Re-register only the Bonjour records. Never tear down an active decoder.
-    fun refreshSoon() {
-        if (released) return
-        main.removeCallbacks(refresh)
-        main.postDelayed(refresh, 900)
-    }
+    fun refreshSoon() = recovery.changed(force = true)
+    fun checkNetwork() = recovery.changed()
 
     private val wake = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -48,22 +54,16 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) {
-            val addr = p.linkAddresses.firstOrNull { it.address is Inet4Address } ?: return
-            main.post {
-                if (released) return@post
-                val next = "$n/$addr"
-                if (link != next) refreshSoon()
-                link = next
-            }
+        override fun onAvailable(n: Network) {
+            main.post { checkNetwork() }
         }
+
+        override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) {
+            main.post { checkNetwork() }
+        }
+
         override fun onLost(n: Network) {
-            main.post {
-                if (released || link?.startsWith("$n/") != true) return@post
-                main.removeCallbacks(refresh)
-                link = null
-                publications.replace(emptyList())
-            }
+            main.post { recovery.lost(n.toString()) }
         }
     }
 
@@ -79,16 +79,11 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
 
     fun register(services: List<MdnsService>) {
         records = services
-        link = runCatching {
-            val n = cm?.activeNetwork ?: return@runCatching null
-            val addr = cm.getLinkProperties(n)?.linkAddresses?.firstOrNull { it.address is Inet4Address }
-            addr?.let { "$n/$it" }
-        }.getOrNull()
         runCatching { cm?.registerDefaultNetworkCallback(network) }
         runCatching {
             ContextCompat.registerReceiver(ctx, wake, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
         }
-        refresh.run()
+        recovery.start()
     }
 
     private fun publish(s: MdnsService, result: (String?) -> Unit): () -> Unit {
@@ -119,6 +114,7 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
 
     fun release() {
         released = true
+        recovery.release()
         runCatching { cm?.unregisterNetworkCallback(network) }
         runCatching { ctx.unregisterReceiver(wake) }
         main.removeCallbacksAndMessages(null)

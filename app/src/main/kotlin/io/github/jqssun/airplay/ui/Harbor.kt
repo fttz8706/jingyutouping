@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.util.Date
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, NAME, NETWORK, CHECK, SYNC, LIBRARY }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY }
 private data class Link(val ip: String = "", val wired: Boolean = false)
 private fun network(context: Context): Link = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -114,6 +114,9 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val audioDelay by vm.pref(Prefs.AUDIO_LATENCY_MS).collectAsState()
     val announced = discovery.mirror?.name
     val pin by vm.pref(Prefs.REQUIRE_PIN).collectAsState()
+    val confirmPin by vm.pref(Prefs.CONFIRM_PIN).collectAsState()
+    val allowSwitch by vm.pref(Prefs.ALLOW_NEW_CONN).collectAsState()
+    val waitingForNext by vm.waitingForNext.collectAsState()
     val debug by vm.pref(Prefs.DEBUG_ENABLED).collectAsState()
     val size by vm.pref(Prefs.RESOLUTION).collectAsState()
     val fps by vm.pref(Prefs.MAX_FPS).collectAsState()
@@ -142,6 +145,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         !running -> "已暂停接收"
         link.ip.isEmpty() -> "等待网络连接"
         conns > 0 -> "正在建立连接"
+        ready && waitingForNext -> "已断开，等待下一台设备"
         else -> discovery.summary
     }
     fun open(next: Page) {
@@ -150,7 +154,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     }
     fun back() {
         page = when (page) {
-            Page.NAME, Page.NETWORK -> Page.SETTINGS
+            Page.NAME, Page.NETWORK, Page.DEVICES -> Page.SETTINGS
             Page.CHECK -> Page.NETWORK
             Page.SYNC -> Page.QUALITY
             else -> Page.HOME
@@ -202,6 +206,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             !running && issue != null -> issue.orEmpty()
             !running -> "启动接收后，即可从 iPhone 或 Mac 投屏。"
             link.ip.isEmpty() -> "请将电视和发送设备连接到同一局域网。"
+            waitingForNext -> "在下一台 iPhone 或 Mac 的控制中心选择这台电视"
             advice != null && current != Quality.STEADY -> "上次$advice，建议在「画质」中选择省带宽"
             advice != null -> "上次$advice，建议检查网络或改用网线"
             else -> "在同一局域网的 iPhone 或 Mac 上打开控制中心"
@@ -235,6 +240,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         val heading = when (page) {
             Page.QUALITY -> "镜像画质"
             Page.SETTINGS -> "投屏设置"
+            Page.DEVICES -> "设备切换与配对"
             Page.NAME -> "电视名称"
             Page.NETWORK -> "连接诊断"
             Page.SYNC -> "音画校准"
@@ -287,7 +293,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             }
             Page.SETTINGS -> {
                 CastButton("电视名称", Icons.Rounded.Tv, first, detail = name) { open(Page.NAME) }
-                CastButton("连接验证码", Icons.Rounded.Lock, detail = "新设备连接时，在发送端输入电视上的数字", trailing = if (pin) "已开启" else "已关闭") { vm.set(Prefs.REQUIRE_PIN, !pin) }
+                CastButton("设备切换与配对", Icons.Rounded.Devices, detail = "防抢投、连接验证码和电视确认",
+                    trailing = if (allowSwitch) "允许切换" else "当前优先") { open(Page.DEVICES) }
                 CastButton("播放信息", Icons.Rounded.Speed, detail = "镜像时显示帧率、码率和丢帧情况", trailing = if (debug) "已开启" else "已关闭") { vm.set(Prefs.DEBUG_ENABLED, !debug) }
                 CastButton("连接诊断", Icons.Rounded.Sensors, detail = "找不到电视或连接失败时查看") { open(Page.NETWORK) }
                 CastButton(if (running) "暂停接收" else "启动接收", Icons.Rounded.PowerSettingsNew) {
@@ -295,7 +302,19 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.2 预览   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.5 预览   ·   基于 UxPlay   ·   GPLv3")
+            }
+            Page.DEVICES -> {
+                CastButton("防抢投", Icons.Rounded.Devices, first,
+                    detail = if (allowSwitch) "允许新设备尝试接替当前投屏" else "当前投屏优先，先在电视上选换设备",
+                    trailing = if (allowSwitch) "已关闭" else "已开启") { vm.set(Prefs.ALLOW_NEW_CONN, !allowSwitch) }
+                CastButton("连接验证码", Icons.Rounded.Lock, detail = "需配对时在发送端输入电视上的数字",
+                    trailing = if (pin) "已开启" else "已关闭") { vm.set(Prefs.REQUIRE_PIN, !pin) }
+                if (pin) CastButton("显示前确认", Icons.Rounded.Check,
+                    detail = "收到验证码请求，先用遥控器允许显示",
+                    trailing = if (confirmPin) "已开启" else "已关闭") { vm.set(Prefs.CONFIRM_PIN, !confirmPin) }
+                Note("无需验证码的连接不会弹出确认。防抢投和验证码修改在接收器重启后生效。")
+                Note("镜像按确认键遮挡并静音。镜像或音乐按返回键换设备，视频直投选顶部设备图标。")
             }
             Page.NAME -> {
                 var draft by remember { mutableStateOf(name) }

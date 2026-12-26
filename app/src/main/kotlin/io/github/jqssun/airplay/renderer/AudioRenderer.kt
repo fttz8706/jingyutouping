@@ -10,6 +10,8 @@ class AudioRenderer {
 
     @Volatile var codecLabel = ""; private set
     @Volatile var clientGain = 1f; private set
+    @Volatile private var muted = false
+    val outputGain get() = if (muted) 0f else clientGain
 
     private var serverHandle = 0L
 
@@ -17,7 +19,7 @@ class AudioRenderer {
     fun attachEngine(server: Long) {
         serverHandle = server
         pushConfig()
-        NativeBridge.nativeServerAudioSetClientGain(serverHandle, clientGain)
+        NativeBridge.nativeServerAudioSetClientGain(serverHandle, outputGain)
     }
 
     @Synchronized
@@ -44,7 +46,13 @@ class AudioRenderer {
     @Synchronized
     fun setClientGain(gain: Float) {
         clientGain = gain
-        if (serverHandle != 0L) NativeBridge.nativeServerAudioSetClientGain(serverHandle, gain)
+        if (serverHandle != 0L) NativeBridge.nativeServerAudioSetClientGain(serverHandle, outputGain)
+    }
+
+    @Synchronized
+    fun muteMirror(enabled: Boolean) {
+        muted = enabled
+        if (serverHandle != 0L) NativeBridge.nativeServerAudioSetClientGain(serverHandle, outputGain)
     }
 
     @Synchronized

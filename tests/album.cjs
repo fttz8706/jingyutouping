@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright-core');
+const launchBrowser = require('./browser.cjs');
 const { readFileSync } = require('node:fs');
 const [base, code] = process.argv[2].split('#');
 const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,body});
@@ -20,7 +20,7 @@ const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,
   assert.equal((await post('/remove',headers)).status,400);
   assert.equal((await post('/clear',headers)).status,400);
   assert.equal((await post('/photo',headers,'invalid')).status,400);
-  const browser=await chromium.launch({executablePath:process.env.CHROME, args:['--no-sandbox','--disable-dev-shm-usage']});
+  const browser=await launchBrowser();
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     page.setDefaultTimeout(20000);

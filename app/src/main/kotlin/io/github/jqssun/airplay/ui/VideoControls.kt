@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.CropLandscape
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Lock
@@ -168,6 +169,7 @@ fun VideoControlsTop(
     title: String,
     onBackClick: () -> Unit,
     onSpeedClick: () -> Unit,
+    onDevicesClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
@@ -201,6 +203,9 @@ fun VideoControlsTop(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (onDevicesClick != null) PlayerButton(onClick = onDevicesClick) {
+                Icon(Icons.Rounded.Devices, contentDescription = "换设备")
+            }
             PlayerButton(onClick = onSpeedClick) {
                 Icon(Icons.Rounded.Speed, contentDescription = stringResource(R.string.select_playback_speed))
             }

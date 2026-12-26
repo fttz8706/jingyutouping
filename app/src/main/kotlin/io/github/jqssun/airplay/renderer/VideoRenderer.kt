@@ -19,6 +19,8 @@ class VideoRenderer(ctx: Context) {
     private var maxFps = 0
     private var codec: MediaCodec? = null
     private var displaySurface: Surface? = null
+    private var hidden = false
+    private val outputSurface get() = if (hidden) null else displaySurface
     private var currentH265 = false
     private var videoWidth = 0
     private var videoHeight = 0
@@ -62,8 +64,16 @@ class VideoRenderer(ctx: Context) {
 
     // doesn't restart codec; decoder renders into pipeline's own persistent surface
     fun setSurface(surface: Surface) = synchronized(lock) {
+        if (hidden) return@synchronized
         displaySurface = surface
-        pipeline.setDisplaySurface(surface)
+        pipeline.setDisplaySurface(outputSurface)
+    }
+
+    // Keep draining the decoder but detach the display, including during PiP and surface recreation.
+    fun hideMirror(enabled: Boolean) = synchronized(lock) {
+        hidden = enabled
+        if (enabled) displaySurface = null
+        pipeline.setDisplaySurface(outputSurface)
     }
 
     fun clearSurface(surface: Surface) = synchronized(lock) {
@@ -105,7 +115,7 @@ class VideoRenderer(ctx: Context) {
         stopCodec()
         // Do not paint the previous sender's final frame on a subsequent connection.
         pipeline.release()
-        pipeline = VideoPipeline().also { it.setDisplaySurface(displaySurface) }
+        pipeline = VideoPipeline().also { it.setDisplaySurface(outputSurface) }
     }
 
     private fun _resetStats() {
@@ -148,7 +158,7 @@ class VideoRenderer(ctx: Context) {
 
             if (pipeline.failed) {
                 stopCodec()
-                pipeline = VideoPipeline().also { it.setDisplaySurface(displaySurface) }
+                pipeline = VideoPipeline().also { it.setDisplaySurface(outputSurface) }
             }
             if (codec == null || isH265 != currentH265) {
                 // a stale reference frame decodes to corruption, so wait for a keyframe to (re)start

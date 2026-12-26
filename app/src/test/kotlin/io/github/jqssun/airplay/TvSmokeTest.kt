@@ -10,6 +10,12 @@ import io.github.jqssun.airplay.photo.PhotoAlbum
 import io.github.jqssun.airplay.audio.MusicSleepTimer
 import io.github.jqssun.airplay.audio.TrackInfo
 import io.github.jqssun.airplay.service.AirPlayService
+import io.github.jqssun.airplay.service.CastMode
+import io.github.jqssun.airplay.service.CastControl
+import io.github.jqssun.airplay.service.PairingRequests
+import io.github.jqssun.airplay.ui.CastActions
+import io.github.jqssun.airplay.ui.MirrorViewport
+import io.github.jqssun.airplay.ui.PairingPanel
 import io.github.jqssun.airplay.ui.MusicScreen
 import io.github.jqssun.airplay.ui.PhotoViewer
 import io.github.jqssun.airplay.ui.LibraryBrowser
@@ -41,6 +47,118 @@ class TvSmokeTest {
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
 
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun remoteCanHideRestoreAndChooseDeviceSwitch() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            var muted = false
+            var switches = 0
+            val control = CastControl(android.os.SystemClock::elapsedRealtime) { muted = it }
+            control.start(CastMode.MIRROR)
+            val menu = mutableStateOf(false)
+            compose.runOnIdle {
+                controller.get().setContent {
+                    AirPlayTheme {
+                        TelevisionFrame {
+                            val session = control.session.collectAsState().value!!
+                            MirrorViewport(session, { control.toggle(session) }, { menu.value = true }) {
+                                androidx.compose.material3.Text("镜像内容")
+                            }
+                            if (menu.value) CastActions(session, "客厅电视", { menu.value = false },
+                                { switches++; menu.value = false }, { control.toggle(session) })
+                        }
+                    }
+                }
+            }
+            fun key(button: Key) = compose.onRoot().performKeyInput { pressKey(button) }
+            key(Key.DirectionCenter)
+            compose.onNodeWithText("镜像内容").assertDoesNotExist()
+            compose.onNodeWithText("画面已遮挡，声音已静音").assertIsDisplayed()
+            assertTrue(muted)
+            key(Key.DirectionCenter)
+            compose.onNodeWithText("镜像内容").assertIsDisplayed()
+            assertFalse(muted)
+            key(Key.DirectionUp)
+            compose.onNodeWithText("继续投屏").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText("结束投屏，换设备").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("本次投屏").assertDoesNotExist()
+            assertEquals(1, switches)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun pairingStartsWithCancelAndOnlyRevealsAfterApproval() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val pairing = PairingRequests()
+            pairing.request("9876", true)
+            compose.runOnIdle {
+                controller.get().setContent {
+                    AirPlayTheme {
+                        pairing.prompt.collectAsState().value?.let { request ->
+                            PairingPanel(request) { if (it) pairing.reveal(request) else pairing.clear(request) }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("9876").assertDoesNotExist()
+            compose.onNodeWithText("取消请求").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText("允许显示").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("9876").assertIsDisplayed()
+            compose.onNodeWithText("收起").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("9876").assertDoesNotExist()
+            assertNull(pairing.prompt.value)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun mirrorMuteAndPendingPairingRespectServiceBoundaries() {
+        val controller = Robolectric.buildService(AirPlayService::class.java).create()
+        val service = controller.get()
+        try {
+            Prefs.CONFIRM_PIN.write(service.getSharedPreferences(Prefs.NAME, 0), true)
+            service.onDisplayPin("1234")
+            assertNull(service.prompt.value!!.digits)
+            val old = service.prompt.value!!
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(46))
+            assertNull(service.prompt.value)
+            service.onDisplayPin("5678")
+            service.answerPin(old, true)
+            assertNull(service.prompt.value!!.digits)
+            repeat(50) {
+                service.onConnectionInit()
+                service.onMirrorRunning(true)
+                service.onVideoSize(1280f, 720f, 1280f, 720f)
+                assertNull(service.prompt.value)
+                val mirror = service.casting.value!!
+                service.togglePrivacy(mirror)
+                service.onDisplayPin("7777")
+                assertNull(service.prompt.value)
+                repeat(50) { service.onClientVolume(-15f) }
+                service.onVideoSize(720f, 1280f, 720f, 1280f)
+                settle()
+                assertTrue(service.casting.value!!.hidden)
+                assertEquals(0f, service.audioRenderer.outputGain, 0f)
+                service.onConnectionDestroy()
+                assertNull(service.casting.value)
+                service.onConnectionInit()
+                service.onAudioFormat(2, 352, false)
+                service.togglePrivacy(mirror)
+                assertEquals(CastMode.MUSIC, service.casting.value!!.mode)
+                assertEquals(1f, service.audioRenderer.outputGain, 0f)
+                service.onClientVolume(-12f)
+                settle()
+                assertEquals(0.25119f, service.audioRenderer.outputGain, 0.0001f)
+                service.onConnectionDestroy()
+                service.onProgress(0, 44100, 441000)
+                assertEquals(0L, service.durationMs.value)
+            }
+        } finally { controller.destroy() }
+    }
 
     @Test fun musicRemoteChangesAndCancelsTimerAndWakesWithoutClickingThrough() {
         val app = RuntimeEnvironment.getApplication() as Application
@@ -350,6 +468,17 @@ class TvSmokeTest {
             assertEquals("1280x720", model.pref(Prefs.RESOLUTION).value)
             assertEquals(Prefs.OFF, model.pref(Prefs.H265).value)
             press("设置")
+            press("设备切换与配对")
+            compose.onNodeWithText("防抢投").assertIsFocused()
+            val confirm = compose.onNodeWithText("显示前确认").assertIsDisplayed()
+            val initial = model.pref(Prefs.CONFIRM_PIN).value
+            confirm.performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(!initial, model.pref(Prefs.CONFIRM_PIN).value)
+            confirm.performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(initial, model.pref(Prefs.CONFIRM_PIN).value)
+            back()
             press("连接诊断")
             node("音乐接收").assertExists()
             press("扫码测试连接")

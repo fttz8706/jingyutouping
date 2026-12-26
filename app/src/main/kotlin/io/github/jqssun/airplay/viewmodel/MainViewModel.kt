@@ -16,6 +16,8 @@ import io.github.jqssun.airplay.renderer.MirrorHealth
 import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.service.AirPlayService
+import io.github.jqssun.airplay.service.CastSession
+import io.github.jqssun.airplay.service.PairingPrompt
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -93,8 +95,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _connectionCount = MutableStateFlow(0)
     val connectionCount: StateFlow<Int> = _connectionCount.asStateFlow()
 
-    private val _pinCode = MutableStateFlow<String?>(null)
-    val pinCode: StateFlow<String?> = _pinCode.asStateFlow()
+    private val _pin = MutableStateFlow<PairingPrompt?>(null)
+    val pin = _pin.asStateFlow()
+    private val _casting = MutableStateFlow<CastSession?>(null)
+    val casting = _casting.asStateFlow()
+    private val _waitingForNext = MutableStateFlow(false)
+    val waitingForNext = _waitingForNext.asStateFlow()
 
     private val _videoAspect = MutableStateFlow(16f / 9f)
     val videoAspect: StateFlow<Float> = _videoAspect.asStateFlow()
@@ -245,7 +251,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _discovery.value = Discovery()
         _retry.value = 0
         _startupIssue.value = null
-        _pinCode.value = null
+        _pin.value = null
+        _casting.value = null
+        _waitingForNext.value = false
+        _trackInfo.value = TrackInfo()
         _videoPlaybackActive.value = false
         _videoSessionPending.value = false
         _mirroringActive.value = false
@@ -348,12 +357,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         service?.seekVideoBy(deltaMs)
     }
 
-    fun dismissPin() {
-        _pinCode.value = null
+    fun answerPin(prompt: PairingPrompt, show: Boolean) {
+        service?.answerPin(prompt, show)
+        updateFromService()
     }
 
-    fun showPin(pin: String?) {
-        _pinCode.value = pin
+    fun togglePrivacy(session: CastSession) {
+        service?.togglePrivacy(session)
+        updateFromService()
+    }
+
+    fun switchDevice(session: CastSession) {
+        service?.switchDevice(session)
+        updateFromService()
     }
 
     fun updateFromService() {
@@ -363,6 +379,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _startupIssue.value = it.startupIssue.value
             monitorMirror(it)
             _connectionCount.value = it.connectionCount.value
+            _casting.value = it.casting.value
+            _pin.value = it.prompt.value
+            _waitingForNext.value = it.waitingForNext.value
             _videoAspect.value = it.videoAspect.value
             _videoResolution.value = it.videoResolution.value
             _audioOnly.value = it.audioOnly.value

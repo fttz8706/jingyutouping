@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>镜屿投屏 · 连接诊断</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 90% 0,#1b3f62,transparent 58%),#09162a;color:#f5f8ff;font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",sans-serif}
+main{max-width:550px;margin:auto;padding:max(30px,env(safe-area-inset-top)) clamp(18px,6vw,32px) 40px}
+header,small{display:flex;align-items:center;gap:9px}
+header{font-size:15px;font-weight:600;letter-spacing:.5px}header span{margin-left:auto;color:#b7c9df;font-size:14px;font-weight:400}
+section{margin:42px 0 24px}small{color:#81e4c9;font-size:14px}small:before{content:"";width:8px;height:8px;background:currentColor;border-radius:50%;box-shadow:0 0 0 5px #81e4c914;margin-left:5px}
+h1{font-size:clamp(26px,6.7vw,34px);line-height:1.35;margin:12px 0 10px;letter-spacing:.2px}p{color:#bccde2;margin:0;font-size:15px}
+.panel{background:#152a45;border-radius:22px;padding:22px 18px 18px;border:1px solid #d0e3ff18;box-shadow:0 18px 40px #0002}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 4px}
+.label{font-size:14px;color:#b9cde6}.reading{margin:5px 0;display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
+b{font-size:clamp(26px,7vw,35px);font-weight:600;line-height:1.3;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+em{font-size:13px;font-style:normal;color:#a6bed9}
+progress{display:block;width:100%;height:5px;border:0;appearance:none;-webkit-appearance:none;margin:17px 0 14px;border-radius:4px;overflow:hidden;background:#324963}
+progress::-webkit-progress-bar{background:#324963}progress::-webkit-progress-value{background:#86ded1}progress::-moz-progress-bar{background:#86ded1}
+#detail{font-size:14px;line-height:1.6;min-height:3.2em}
+button{width:100%;margin-top:17px;border:0;border-radius:14px;background:#ffc499;color:#182844;line-height:1.5;font-family:inherit;font-size:16px;font-weight:600;padding:14px;cursor:pointer}
+button:focus-visible{outline:3px solid white;outline-offset:3px}button:disabled{opacity:.67;cursor:default}
+h2{font-size:16px;margin:26px 0 6px}footer{border-top:1px solid #ffffff20;padding-top:16px;margin-top:22px;color:#9eb5ce;font-size:13px}
+</style>
+<main>
+<header><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="#ffc499" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 12V7q0-3 3-3h18q3 0 3 3v13q0 3-3 3h-7M3 16a10 10 0 0 1 10 10M3 21a5 5 0 0 1 5 5"/><circle cx="3" cy="26" r=".7"/></svg>镜屿投屏<span>连接诊断</span></header>
+<section><small id="status">本地连接已建立</small>
+<h1 id="heading">这台设备可以访问电视</h1>
+<p>检测电视到这台设备的传输表现。每次约使用 768 KiB 局域网流量，无需访问互联网。</p></section>
+<div class="panel">
+<div class="metrics">
+<div><div class="label">请求用时</div><div class="reading"><b id="delay">—</b><em>ms</em></div></div>
+<div><div class="label">短时传输速度</div><div class="reading"><b id="speed">—</b><em>Mbps</em></div></div>
+</div>
+<progress max="9" value="0" aria-label="检测进度"></progress>
+<p id="detail" role="status">共 6 次请求和 3 次短传输。检测期间请保持此页面在前台。</p>
+<button id="run">开始检测</button>
+</div>
+<h2>投屏列表里没有电视？</h2>
+<p>请在电视「连接诊断」里刷新设备广播。若仍找不到，请检查路由器的设备隔离和组播设置。</p>
+<footer>结果包含浏览器和电视处理时间，仅供排查本地网络。测试不控制投屏，电视退出诊断或两分钟后链接失效。</footer>
+</main>
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id);
+const progress = document.querySelector('progress');
+async function measure(kind, bytes) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const start = performance.now();
+    const result = await fetch(location.pathname + '/' + kind, {
+      signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error'
+    });
+    if (result.status === 403) throw new Error('limit');
+    if (!result.ok || (await result.arrayBuffer()).byteLength !== bytes) throw new Error('response');
+    const elapsed = Math.max(1, performance.now() - start);
+    progress.value++;
+    return elapsed;
+  } finally { clearTimeout(timeout); }
+}
+$('run').onclick = async () => {
+  if ($('run').disabled) return;
+  $('run').disabled = true;
+  $('run').textContent = '正在检测…';
+  $('heading').textContent = '正在检查本地网络';
+  $('status').textContent = '请保持电视诊断页打开';
+  $('delay').textContent = $('speed').textContent = '—';
+  $('detail').textContent = '正在测量请求用时…';
+  progress.value = 0;
+  try {
+    const samples = [];
+    for (let i=0;i<6;i++) samples.push(await measure('ping', 2));
+    samples.sort((a,b) => a-b);
+    $('delay').textContent = Math.round((samples[2]+samples[3])/2);
+    $('detail').textContent = '正在接收电视发来的测试数据…';
+    let total = 0;
+    for (let i=0;i<3;i++) total += await measure('sample', 262144);
+    const speed = 3*262144*8/(total*1000);
+    $('speed').textContent = speed.toFixed(speed<100 ? 1 : 0);
+    $('heading').textContent = '局域网检测完成';
+    $('status').textContent = '9 次请求均成功';
+    $('detail').textContent = '请求用时为中位数，范围 ' + Math.round(samples[0]) + '–' +
+      Math.round(samples[5]) + ' ms。若投屏卡顿，可换用 5 GHz Wi-Fi 或给电视接网线后对比。';
+  } catch (e) {
+    $('status').textContent = '检测未完成';
+    $('heading').textContent = e.message==='limit' ? '本次测试流量已用完' : '无法继续连接电视';
+    $('detail').textContent = '请检查局域网连接。若页面已过期，请重新打开电视「扫码测试连接」并扫码。';
+  } finally {
+    $('run').disabled = false;
+    $('run').textContent = '重新检测';
+  }
+};
+</script>
+</html>

@@ -1,11 +1,11 @@
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright-core');
+const launchBrowser = require('./browser.cjs');
 const [base,ticket] = process.argv[2].split('/#');
 const send = (path,headers={})=>fetch(base+'/'+path,{method:'POST',headers});
 (async()=>{
   assert.equal((await send('state')).status,401);
   assert.equal((await send('pair',{'x-ticket':ticket,origin:'http://unrelated.invalid'})).status,403);
-  const browser = await chromium.launch({executablePath:process.env.CHROME,args:['--no-sandbox','--disable-dev-shm-usage']});
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     const errors=[];

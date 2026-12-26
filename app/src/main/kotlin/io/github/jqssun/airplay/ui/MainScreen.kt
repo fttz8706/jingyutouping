@@ -29,6 +29,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
+import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.ui.gestures.BrightnessState
 import io.github.jqssun.airplay.ui.gestures.DoubleTapIndicator
 import io.github.jqssun.airplay.ui.gestures.GestureInfoText
@@ -56,7 +57,23 @@ fun MainScreen(
     onPip: () -> Unit = {},
     onLocalNetwork: () -> Unit = {}
 ) {
-    val pin by viewModel.pinCode.collectAsState()
+    val pin by viewModel.pin.collectAsState()
+    val session by viewModel.casting.collectAsState()
+    val activeSession = session
+    var actions by remember(activeSession) { mutableStateOf(false) }
+    if (!isInPip) {
+        val request = pin
+        if (request != null) {
+            PairingPanel(request) { viewModel.answerPin(request, it) }
+        } else if (actions && activeSession != null) {
+            val name by viewModel.pref(Prefs.SERVER_NAME).collectAsState()
+            val discovery by viewModel.discovery.collectAsState()
+            CastActions(activeSession, discovery.mirror?.name ?: name,
+                close = { actions = false },
+                switch = { actions = false; viewModel.switchDevice(activeSession) },
+                togglePrivacy = { actions = false; viewModel.togglePrivacy(activeSession) })
+        }
+    }
     val connections by viewModel.connectionCount.collectAsState()
     val audioOnly by viewModel.audioOnly.collectAsState()
     val videoPlaybackActive by viewModel.videoPlaybackActive.collectAsState()
@@ -81,7 +98,7 @@ fun MainScreen(
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
-    if (videoScreen && pin == null) {
+    if (videoScreen) {
         val videoPlaybackAspect by viewModel.videoPlaybackAspect.collectAsState()
         val playback: @Composable () -> Unit = {
             VideoSurfaceView(
@@ -335,6 +352,9 @@ fun MainScreen(
                 ) {
                     VideoControlsTop(
                         title = videoTitle,
+                        onDevicesClick = if (activeSession?.mode == CastMode.VIDEO) {
+                            { actions = true }
+                        } else null,
                         onBackClick = { viewModel.stopVideoPlayback() },
                         onSpeedClick = {
                             overlayVisible = false
@@ -392,61 +412,31 @@ fun MainScreen(
         return
     }
 
-    // pip mode: show only the video surface
     if (isInPip) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
-            video()
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            if (activeSession?.hidden == false && mirroringActive) video()
         }
         return
     }
 
-    var confirmDisconnect by remember(connections > 0) { mutableStateOf(false) }
-    val active = connections > 0 && (mirroringActive || audioOnly)
-    BackHandler(active) { confirmDisconnect = true }
+    val active = connections > 0 && activeSession != null
+    BackHandler(active) { actions = true }
     when {
-        active && mirroringActive -> FullscreenVideo(viewModel, video)
-        active && audioOnly -> TelevisionFrame {
+        active && mirroringActive && activeSession?.mode == CastMode.MIRROR -> TelevisionFrame {
+            MirrorViewport(activeSession, { viewModel.togglePrivacy(activeSession) }, { actions = true }) {
+                FullscreenVideo(viewModel, video)
+            }
+        }
+        connections > 0 && audioOnly -> TelevisionFrame {
             val track by viewModel.trackInfo.collectAsState()
             val timer by viewModel.musicSleep.collectAsState()
             key(timer?.session) {
                 MusicScreen(track, viewModel.dacpPlayer, timer, viewModel::setMusicSleep,
-                    dialogOpen = confirmDisconnect || pin != null)
+                    dialogOpen = actions || pin != null)
             }
         }
         else -> Harbor(viewModel, onLocalNetwork)
     }
-    if (confirmDisconnect && active) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("结束本次投屏？") },
-            text = { Text("断开后可以重新选择这台电视。") },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }, modifier = Modifier.dpadFocus()) { Text("继续播放") } },
-            confirmButton = { TextButton(onClick = { confirmDisconnect = false; viewModel.reconnect() }, modifier = Modifier.dpadFocus()) { Text("结束投屏") } }
-        )
-    }
-
-    // pin dialog
-    if (pin != null) {
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissPin() },
-            title = { Text(stringResource(R.string.dialog_pin_title)) },
-            text = {
-                Text(
-                    text = pin.orEmpty(),
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissPin() }) { Text(stringResource(R.string.btn_ok)) }
-            }
-        )
-    }
-
 }
 
 @Composable

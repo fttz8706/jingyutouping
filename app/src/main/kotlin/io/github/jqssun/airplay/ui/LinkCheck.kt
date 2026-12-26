@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -22,16 +23,22 @@ import kotlinx.coroutines.*
 @Composable
 fun LinkCheck(ip: String, leave: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current.applicationContext
     var bitmap by remember(ip) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(ip) { mutableStateOf(false) }
     var reached by remember(ip) { mutableStateOf(false) }
     LaunchedEffect(ip, lifecycle) {
         if (ip.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val channel = LinkProbe(ip)
+            var server: LinkProbe? = null
             failed = false
             reached = false
             try {
+                val page = withContext(Dispatchers.IO) {
+                    context.assets.open("diagnostics.html").bufferedReader().use { it.readText() }
+                }
+                val channel = LinkProbe(ip, page)
+                server = channel
                 bitmap = withContext(Dispatchers.IO) {
                     channel.start(5000, true)
                     qr(channel.address)
@@ -44,7 +51,7 @@ fun LinkCheck(ip: String, leave: () -> Unit) {
                 failed = true
             } finally {
                 bitmap = null
-                withContext(NonCancellable + Dispatchers.IO) { channel.stop() }
+                withContext(NonCancellable + Dispatchers.IO) { server?.stop() }
             }
         }
     }
@@ -60,10 +67,10 @@ fun LinkCheck(ip: String, leave: () -> Unit) {
             }, color = Color.White, fontSize = 32.sp)
             Note(when {
                 failed -> "请检查网络和本地网络权限，返回后重新测试。"
-                reached -> "若手机能打开测试网页，但投屏列表里没有电视，尝试返回并刷新设备广播，检查路由器的组播设置。"
+                reached -> "在手机上点「开始检测」，查看局域网请求用时和传输速度。若投屏列表里没有电视，请返回并刷新设备广播。"
                 else -> "请在同一家庭网络中测试。若网页打不开，请检查手机是否使用访客网络，以及设备之间是否允许互访。"
             })
-            Note("仅测试网页连接，不会开始投屏。按返回键退出，两分钟后自动关闭。")
+            Note("仅测试本地连接，不会开始投屏。按返回键退出，两分钟后自动关闭。")
         }
         bitmap?.let { Image(it.asImageBitmap(), "局域网测试二维码", Modifier.size(244.dp)) }
     }

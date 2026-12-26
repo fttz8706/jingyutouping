@@ -36,13 +36,11 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var service: AirPlayService? = null
     val isInPip = mutableStateOf(false)
-    private val pinCallback: (String?) -> Unit = { viewModel.showPin(it) }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val svc = (binder as? AirPlayService.LocalBinder)?.service ?: return
             service = svc
-            svc.pinCallback = pinCallback
             viewModel.bindService(svc)
             svc.hostVisible = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             if (svc.hostVisible) {
@@ -133,6 +131,7 @@ class MainActivity : ComponentActivity() {
     
     private fun _refreshForeground() {
         if (service?.serverState?.value == AirPlayService.ServerState.RUNNING) {
+            service?.checkNetwork()
             startService(Intent(this, AirPlayService::class.java))
         }
     }
@@ -213,9 +212,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        service?.let {
-            if (it.pinCallback === pinCallback) it.pinCallback = null
-        }
+        viewModel.unbindService()
         unbindService(connection)
         super.onDestroy()
     }

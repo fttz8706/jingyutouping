@@ -212,7 +212,7 @@ class StabilityTest {
         }
         var last = ""
         repeat(4) {
-            val probe = LinkProbe("127.0.0.1")
+            val probe = LinkProbe("127.0.0.1", "diagnostics")
             probe.start(3000, true)
             try {
                 val url = probe.address
