@@ -423,7 +423,8 @@ fun MainScreen(
     BackHandler(active) { actions = true }
     when {
         active && mirroringActive && activeSession?.mode == CastMode.MIRROR -> TelevisionFrame {
-            MirrorViewport(activeSession, { viewModel.togglePrivacy(activeSession) }, { actions = true }) {
+            val report by viewModel.mirrorReport.collectAsState()
+            MirrorViewport(activeSession, { viewModel.togglePrivacy(activeSession) }, { actions = true }, report) {
                 FullscreenVideo(viewModel, video)
             }
         }

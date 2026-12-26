@@ -9,7 +9,20 @@ enum class CastMode(val label: String) {
 }
 
 // Reference identity distinguishes two streams of the same kind started in the same millisecond.
-class CastSession(val mode: CastMode, val startedMs: Long, val hidden: Boolean = false)
+class CastSession(val mode: CastMode, val startedMs: Long, val hidden: Boolean = false,
+                  val adjustment: MirrorAdjustment = MirrorAdjustment())
+
+class MirrorAdjustment {
+    private val delay = MutableStateFlow(0)
+    val delayMs = delay.asStateFlow()
+
+    fun nudge(later: Boolean) {
+        delay.value = (delay.value + if (later) 20 else -20)
+            .coerceIn(0, io.github.jqssun.airplay.renderer.MirrorClock.MAX_CORRECTION_MS)
+    }
+
+    fun reset() { delay.value = 0 }
+}
 
 /** Serializes native callbacks and remote actions. Never hold this lock while stopping the server. */
 class CastControl(private val now: () -> Long, private val mask: (Boolean) -> Unit) {
@@ -29,7 +42,7 @@ class CastControl(private val now: () -> Long, private val mask: (Boolean) -> Un
     fun toggle(expected: CastSession): Boolean {
         if (current.value !== expected || expected.mode != CastMode.MIRROR) return false
         mask(!expected.hidden)
-        current.value = CastSession(expected.mode, expected.startedMs, !expected.hidden)
+        current.value = CastSession(expected.mode, expected.startedMs, !expected.hidden, expected.adjustment)
         return true
     }
 

@@ -77,29 +77,50 @@ class PlaybackRecovery(private val later: (Long, () -> Unit) -> (() -> Unit)) {
 class MirrorHealth {
     private var previous: Sample? = null
     private var lastIssue: String? = null
+    private var cleanMs = 0L
+    var step = 0
+        private set
     var reason: String? = null
         private set
-    data class Sample(val ms: Long, val frames: Long, val drops: Long, val errors: Int, val underruns: Int)
+    data class Sample(val ms: Long, val frames: Long, val drops: Long, val errors: Int, val underruns: Int,
+                      val caughtUp: Long = 0)
 
     fun sample(s: Sample) {
         val prev = previous
         if (prev == null || s.ms < prev.ms || s.ms - prev.ms > 5000 || s.frames < prev.frames ||
-            s.drops < prev.drops || s.errors < prev.errors || s.underruns < prev.underruns) {
+            s.drops < prev.drops || s.errors < prev.errors || s.underruns < prev.underruns ||
+            s.caughtUp < prev.caughtUp) {
             previous = s
             lastIssue = null
+            cleanMs = 0
+            step = 0
+            reason = null
             return
         }
         if (s.ms - prev.ms < 2000) return
         previous = s
         val input = s.frames - prev.frames
         val lost = s.drops - prev.drops
+        val skipped = s.caughtUp - prev.caughtUp
         val issue = when {
             s.errors > prev.errors -> "解码器多次重置"
             input >= 20 && lost >= 2 && lost * 100 >= input * 3 -> "镜像持续丢帧"
+            input >= 20 && skipped >= 3 && skipped * 100 >= input * 5 -> "镜像画面持续积压"
             input >= 20 && s.underruns - prev.underruns >= 3 -> "音频缓冲多次不足"
             else -> null
         }
-        if (issue != null && issue == lastIssue) reason = issue
+        val clean = input >= 20 && lost == 0L && skipped == 0L && s.errors == prev.errors &&
+            s.underruns == prev.underruns
+        cleanMs = if (clean) cleanMs + (s.ms - prev.ms) else 0L
+        if (step > 0 && !clean) step = 0
+        if (issue != null && issue == lastIssue) {
+            reason = issue
+            step = -1
+        } else if (cleanMs >= 30_000) {
+            // Recover from a transient problem before the session ends.
+            if (step < 0) { cleanMs = 0; step = 0 } else step = 1
+            reason = null
+        }
         lastIssue = issue
     }
 }

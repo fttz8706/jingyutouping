@@ -32,10 +32,20 @@ class VideoRenderer(ctx: Context) {
     @Volatile var decoderSummary = ""; private set
     private var compatibility = false
     @Volatile var fps = 0; private set
+    @Volatile private var lastInputMs = 0L
+    fun recentFps() = if (SystemClock.elapsedRealtime() - lastInputMs >= 2000) 0 else fps
     @Volatile var bitrateBps = 0L; private set
     @Volatile var frameCount = 0L; private set
     @Volatile var codecName = ""; private set
     @Volatile var droppedFrames = 0L; private set
+    @Volatile var caughtUp = 0L; private set
+    @Volatile var cushionMs = 0; private set
+    @Volatile var sessionNumber = 0L; private set
+    @Volatile var protect = true
+    private var correctionMs = 0
+    private val pacing = MirrorClock()
+    private var tail: DrainTail? = null
+    private val outputInfo = MediaCodec.BufferInfo()
     @Volatile var framePacingJitterUs = 0L; private set
 
     var enforceSdr = true
@@ -50,9 +60,6 @@ class VideoRenderer(ctx: Context) {
     private var _frameIntervalIdx = 0
     private var _frameIntervalCount = 0
     private var _lastOutputFrameNs = 0L
-    // anchors that map decoder PTS (us) to System.nanoTime() for scheduled rendering
-    private var _ptsBaseUs = Long.MIN_VALUE
-    private var _wallBaseNs = 0L
 
     fun setResolution(w: Int, h: Int) = synchronized(lock) {
         if (w == videoWidth && h == videoHeight) return@synchronized
@@ -109,7 +116,13 @@ class VideoRenderer(ctx: Context) {
             }
             .reduceOrNull { (w1, h1), (w2, h2) -> minOf(w1, w2) to minOf(h1, h2) } ?: (1920 to 1080)
 
-    fun startSession() = synchronized(lock) { _resetStats() }
+    fun startSession() = synchronized(lock) {
+        sessionNumber++
+        tail?.cancel()
+        pacing.reset()
+        correctionMs = 0
+        _resetStats()
+    }
 
     fun stopSession() = synchronized(lock) {
         stopCodec()
@@ -119,6 +132,7 @@ class VideoRenderer(ctx: Context) {
     }
 
     private fun _resetStats() {
+        caughtUp = 0; cushionMs = 0
         fps = 0; bitrateBps = 0; frameCount = 0; codecName = ""
         droppedFrames = 0; framePacingJitterUs = 0
         codecErrors = 0; outputFrames = 0; _lastStatReset = SystemClock.elapsedRealtime()
@@ -127,6 +141,7 @@ class VideoRenderer(ctx: Context) {
 
     private fun _updateStats(size: Int) {
         val now = SystemClock.elapsedRealtime()
+        lastInputMs = now
         val elapsed = now - _lastStatReset
         if (elapsed >= 1000) {
             fps = (_framesThisSec * 1000L / elapsed).toInt()
@@ -151,8 +166,9 @@ class VideoRenderer(ctx: Context) {
         benchmarkLogCallback?.invoke(msg)
     }
 
-    fun feedFrame(data: ByteArray, ntpTimeNs: Long, isH265: Boolean) {
+    fun feedFrame(data: ByteArray, ntpTimeNs: Long, isH265: Boolean, delayMs: Int = 0) {
         synchronized(lock) {
+            correctionMs = delayMs.coerceIn(0, MirrorClock.MAX_CORRECTION_MS)
             _updateStats(data.size)
             if (videoWidth == 0 || videoHeight == 0) return
 
@@ -173,6 +189,7 @@ class VideoRenderer(ctx: Context) {
                 if (codec == null) startCodec(isH265)
                 _feedToCodec(data, ntpTimeNs)
                 drainOutput()
+                tail?.fed(SystemClock.elapsedRealtime())
             } catch (e: Exception) {
                 codecErrors++
                 Log.w(TAG, "Codec error, resetting", e)
@@ -188,7 +205,7 @@ class VideoRenderer(ctx: Context) {
         repeat(retries) {
             val idx = c.dequeueInputBuffer(FEED_WAIT_US)
             if (idx >= 0) {
-                val buf = c.getInputBuffer(idx) ?: return
+                val buf = c.getInputBuffer(idx) ?: error("Missing decoder input buffer")
                 buf.clear()
                 buf.put(data)
                 c.queueInputBuffer(idx, 0, data.size, ntpTimeNs / 1000, 0)
@@ -285,15 +302,25 @@ class VideoRenderer(ctx: Context) {
             throw e
         }
         codec = c
+        if (tail == null) tail = DrainTail(lock) {
+            try {
+                drainOutput()
+            } catch (e: Exception) {
+                codecErrors++
+                Log.w(TAG, "Unable to drain final mirror frame", e)
+                stopCodec()
+            }
+        }
         codecName = (if (h265) "H.265" else "H.264") + " (${c.name})"
     }
 
     private fun stopCodec() {
+        tail?.cancel()
         _frameIntervalIdx = 0
         _frameIntervalCount = 0
         _lastOutputFrameNs = 0L
-        _ptsBaseUs = Long.MIN_VALUE
-        _wallBaseNs = 0L
+        pacing.reset()
+        cushionMs = 0
         codec?.let {
             runCatching { it.stop() }
             runCatching { it.release() }
@@ -303,37 +330,53 @@ class VideoRenderer(ctx: Context) {
 
     private fun drainOutput() {
         val c = codec ?: return
-        val info = MediaCodec.BufferInfo()
-        while (true) {
-            val idx = c.dequeueOutputBuffer(info, 0)
-            if (idx < 0) break
+        var idx = c.dequeueOutputBuffer(outputInfo, 0)
+        // A format change may precede the only frame of a static slide.
+        if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) idx = c.dequeueOutputBuffer(outputInfo, 0)
+        var budget = 12
+        while (idx >= 0) {
             outputFrames++
             _recordOutputFrameTime()
-            if (scheduledOutputBufferRelease) {
-                // schedule frame at VSYNC matching its NTP presentation time
-                val ptsUs = info.presentationTimeUs
-                if (_ptsBaseUs == Long.MIN_VALUE) {
-                    _ptsBaseUs = ptsUs
-                    _wallBaseNs = System.nanoTime()
-                }
-                c.releaseOutputBuffer(idx, _wallBaseNs + (ptsUs - _ptsBaseUs) * 1000L)
+            val timed = protect || scheduledOutputBufferRelease
+            val now = System.nanoTime()
+            val target = if (timed) pacing.deadline(outputInfo.presentationTimeUs, now, correctionMs)
+                else now + correctionMs * 1_000_000L
+            cushionMs = if (timed) pacing.cushionMs else 0
+            // Skip only decoded output, only when a replacement is already available.
+            // The last frame must still reach the display if the sender goes quiet.
+            val checkNext = protect && pacing.late && budget > 1
+            val next = if (checkNext) c.dequeueOutputBuffer(outputInfo, 0) else -1
+            if (next >= 0) {
+                c.releaseOutputBuffer(idx, false)
+                caughtUp++
+            } else if (target > now) {
+                c.releaseOutputBuffer(idx, target)
             } else {
                 c.releaseOutputBuffer(idx, true)
             }
+            if (--budget == 0) return
+            idx = if (checkNext) next else c.dequeueOutputBuffer(outputInfo, 0)
         }
     }
 
     fun release() = synchronized(lock) {
         stopSession()
+        tail?.close()
+        tail = null
         _resetStats()
     }
 
     private fun _recordOutputFrameTime() {
         val now = System.nanoTime()
-        if (_lastOutputFrameNs > 0) {
+        val gap = now - _lastOutputFrameNs
+        if (_lastOutputFrameNs > 0 && gap in 1..500_000_000L) {
             _frameIntervalsNs[_frameIntervalIdx] = now - _lastOutputFrameNs
             _frameIntervalIdx = (_frameIntervalIdx + 1) % _frameIntervalsNs.size
             if (_frameIntervalCount < _frameIntervalsNs.size) _frameIntervalCount++
+        } else {
+            _frameIntervalIdx = 0
+            _frameIntervalCount = 0
+            framePacingJitterUs = 0L
         }
         _lastOutputFrameNs = now
     }

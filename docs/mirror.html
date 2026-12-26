@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 镜像调节指南</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#162c45;background:#fff;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,#081832eb,#0d214639),url(../app/src/main/res/drawable-nodpi/bay.png) center 60%/cover;color:white;padding:31px 50px 34px}
+.brand,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}
+.brand b{color:#ffcfad}
+h1{font-size:34px;line-height:1.35;margin:19px 0 5px;letter-spacing:1px}
+header p{color:#dceaff;margin:0}
+main{padding:28px 50px 18px}
+h2{font-size:21px;margin:0 0 8px;line-height:1.45}
+p{margin:0 0 15px}
+h2{display:flex;align-items:center;gap:10px}
+h2 span{display:inline-grid;place-items:center;background:#173e69;color:#fff;width:26px;height:26px;border-radius:50%;font-size:14px}
+section+section{margin-top:23px}
+figure{padding:21px 26px;background:#0d203b;color:#fff;border-radius:17px;margin:12px 0 15px}
+figure div{display:flex;justify-content:space-between;align-items:center;color:#ffcfad;font-size:21px;margin-bottom:6px}
+figure small{font-size:13px;color:#b6c6da}
+figcaption{font-size:14px;margin-top:6px;color:#b6c6da}
+dl{display:grid;grid-template-columns:133px 1fr;gap:8px;margin:15px 0 0}
+dt{font-weight:700;color:#174577}dd{margin:0}
+aside{padding:14px 20px;background:#edf4fa;border-radius:13px;margin-top:22px;font-size:14px}
+footer{margin-top:24px;padding:13px 0 0;border-top:1px solid #d9e2ed;color:#405977;font-size:13px}
+@media screen and (max-width:640px){header,main{padding:24px}h1{font-size:28px}h2{font-size:18px}dl{grid-template-columns:1fr}figure{padding:15px}figure div{font-size:18px;flex-wrap:wrap;gap:4px}footer,.brand{flex-wrap:wrap;font-size:12px}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏</b><span>1.8 预览版　/　镜像调节指南</span></div>
+<h1>画面卡顿或声音对不上，怎么调？</h1>
+<p>适用于 iPhone、Mac Pro 和 Mac mini 的「屏幕镜像」。只需在电视上安装应用。</p>
+</header>
+<main>
+<section>
+<h2><span>1</span>先用「均衡」试播一段视频</h2>
+<p>在电视首页选择「画质 → 均衡」。用手机或 Mac 打开控制中心，选择「屏幕镜像」，点选电视上的接收器名称。建议播放有拍手动作的片段，听声音是否与双手合拢的瞬间一致。</p>
+</section>
+<section>
+<h2><span>2</span>音画对不上，按遥控器下键</h2>
+<figure>
+<div><b>本次画面延时　 ‹　20 ms　›</b><small>电视操作示意</small></div>
+声音慢，按右键延后画面　 ·　 左键减少　 ·　 确认键收起
+<figcaption>1920 × 1080　 30 帧/秒　·　丢帧 0　·　追帧 2　·　画面缓冲 6 ms　·　音频缓冲 42 ms</figcaption>
+</figure>
+<dl>
+<dt>先看到，再听到</dt><dd>按一次右键，将画面延后 20 毫秒。看几次拍手动作再决定是否继续，最多可设 80 毫秒。按确认键或返回键收起面板。</dd>
+<dt>先听到，再看到</dt><dd>按左键减至 0。若声音仍早，结束镜像，在「画质 → 音画校准」里每次调整 25 毫秒，保存后重连。偏差变大时反向调整。</dd>
+<dt>切换设备</dt><dd>本次画面延时会在镜像结束时归零。「音画校准」会保留，它向发送端报告延迟，效果取决于设备与应用。</dd>
+</dl>
+</section>
+<section>
+<h2><span>3</span>画面时快时慢，打开「画质 → 镜像优化」</h2>
+<dl>
+<dt>流畅保护</dt><dd>默认开启。电视会为短时抖动留出最多 24 毫秒，有新画面可显示时可跳过积压的旧画面。操作鼠标时若觉得有延迟，可关闭对比。</dd>
+<dt>自动画质</dt><dd>默认关闭。开启后，持续卡顿时可建议降低一档。手动断开，等电视恢复就绪后再连接才生效。连续流畅播放可逐档恢复。</dd>
+<dt>调整范围</dt><dd>1080p 60 帧、1080p 30 帧、720p 30 帧。每次最多变一档，上限由你选择。各设备共用同一档位，重启接收后恢复手动上限。</dd>
+</dl>
+</section>
+<aside><b>如何读懂数据？</b>　追帧表示电视跳过了已解码的旧画面。静止桌面可能显示 0 帧。画面缓冲和音频缓冲表示各自的等待时间，两者的差值不能用来判断口型偏差。</aside>
+<footer><span>镜屿投屏　·　Redmi 电视遥控器指南</span><span>仅用于屏幕镜像　 /　 1</span></footer>
+</main>
+</html>

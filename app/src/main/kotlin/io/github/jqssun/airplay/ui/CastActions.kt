@@ -2,6 +2,7 @@
 package io.github.jqssun.airplay.ui
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -25,26 +26,35 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.service.CastSession
+import io.github.jqssun.airplay.renderer.MirrorReport
 import io.github.jqssun.airplay.service.PairingPrompt
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun MirrorViewport(
-    session: CastSession, toggle: () -> Unit, menu: () -> Unit, content: @Composable () -> Unit
+    session: CastSession, toggle: () -> Unit, menu: () -> Unit,
+    report: MirrorReport = MirrorReport(), content: @Composable () -> Unit
 ) {
     val focus = remember { FocusRequester() }
-    var hint by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
+    var hint by remember(session.adjustment) { mutableStateOf(true) }
+    var tuning by remember(session) { mutableStateOf(false) }
+    BackHandler(tuning) { tuning = false }
+    LaunchedEffect(session.adjustment) {
         focus.requestFocusUntilLanded()
         delay(4500)
         hint = false
     }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus)
         .onPreviewKeyEvent { event ->
-            val action = when (event.key) {
-                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> toggle
-                Key.DirectionUp, Key.Menu -> menu
+            val action: () -> Unit = when (event.key) {
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (tuning) ({ tuning = false }) else toggle
+                Key.DirectionUp, Key.Menu -> ({ tuning = false; menu() })
+                Key.DirectionDown -> if (!session.hidden) ({ tuning = true; hint = false })
+                    else return@onPreviewKeyEvent false
+                Key.DirectionLeft, Key.DirectionRight -> if (tuning)
+                    ({ session.adjustment.nudge(event.key == Key.DirectionRight) })
+                    else return@onPreviewKeyEvent false
                 else -> return@onPreviewKeyEvent false
             }
             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) action()
@@ -59,7 +69,26 @@ internal fun MirrorViewport(
             }
         } else {
             content()
-            if (hint) Text("确认键遮挡并静音     ·     上键换设备",
+            if (tuning) {
+                val offset by session.adjustment.delayMs.collectAsState()
+                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
+                    .background(Color(0xf409192e), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 28.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("本次画面延时    ‹    $offset ms    ›", color = Apricot,
+                        fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
+                    Text("声音慢，按右键延后画面    ·    左键减少    ·    确认键收起",
+                        color = Color.White, fontSize = 15.sp)
+                    Text(buildString {
+                        append(report.resolution.ifEmpty { "镜像" })
+                        append("    ${report.fps} 帧/秒    ·    丢帧 ${report.drops}    ·    追帧 ${report.caughtUp}")
+                        append("    ·    画面缓冲 ${report.cushionMs} ms")
+                        report.audioMs?.let { append("    ·    音频缓冲 $it ms") }
+                    }, color = Color(0xffb6c6da), fontSize = 14.sp)
+                    if (report.next != null && report.next != report.limit)
+                        Text("下次连接拟调整到 ${report.next.label}", color = Apricot, fontSize = 14.sp)
+                }
+            } else if (hint) Text("确认键遮挡并静音     ·     上键换设备     ·     下键调音画",
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
                     .background(Color(0xd008162e), RoundedCornerShape(28.dp))
                     .padding(horizontal = 22.dp, vertical = 12.dp),

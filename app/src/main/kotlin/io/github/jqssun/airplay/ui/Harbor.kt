@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.util.Date
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH }
 private data class Link(val ip: String = "", val wired: Boolean = false)
 private fun network(context: Context): Link = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -110,7 +110,10 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val name by vm.pref(Prefs.SERVER_NAME).collectAsState()
     val discovery by vm.discovery.collectAsState()
     val issue by vm.startupIssue.collectAsState()
-    val advice by vm.advice.collectAsState()
+    val report by vm.mirrorReport.collectAsState()
+    val advice = report.reason
+    val protect by vm.pref(Prefs.MIRROR_PROTECT).collectAsState()
+    val automatic by vm.pref(Prefs.AUTO_QUALITY).collectAsState()
     val audioDelay by vm.pref(Prefs.AUDIO_LATENCY_MS).collectAsState()
     val announced = discovery.mirror?.name
     val pin by vm.pref(Prefs.REQUIRE_PIN).collectAsState()
@@ -156,7 +159,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         page = when (page) {
             Page.NAME, Page.NETWORK, Page.DEVICES -> Page.SETTINGS
             Page.CHECK -> Page.NETWORK
-            Page.SYNC -> Page.QUALITY
+            Page.SYNC, Page.SMOOTH -> Page.QUALITY
             else -> Page.HOME
         }
     }
@@ -211,6 +214,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             !running -> "启动接收后，即可从 iPhone 或 Mac 投屏。"
             link.ip.isEmpty() -> "请将电视和发送设备连接到同一局域网。"
             waitingForNext -> "在下一台 iPhone 或 Mac 的控制中心选择这台电视"
+            automatic && report.limit != null && conns == 0 ->
+                "自动画质已开启    ·    当前镜像上限 ${report.limit?.label}"
             advice != null && current != Quality.STEADY -> "上次$advice，建议在「画质」中选择省带宽"
             advice != null -> "上次$advice，建议检查网络或改用网线"
             else -> "在同一局域网的 iPhone 或 Mac 上打开控制中心"
@@ -251,6 +256,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Page.NAME -> "电视名称"
             Page.NETWORK -> "连接诊断"
             Page.SYNC -> "音画校准"
+            Page.SMOOTH -> "镜像优化"
             else -> "投屏指南"
         }
         Text(heading, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
@@ -268,7 +274,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     CastButton(q.label + "    " + q.size.substringAfter('x') + "p · " + q.fps + " 帧",
                         if (q == current) Icons.Rounded.CheckCircle else Icons.Rounded.Tune,
                         if (q == current) first else Modifier.fillMaxWidth(), detail = q.tip,
-                        trailing = if (q == current) "当前" else null) {
+                        trailing = if (q != current) null else if (automatic) "上限" else "当前") {
                         if (q != current) vm.applyProfile(q.size, q.fps, q.cushion, q.codec)
                         back()
                     }
@@ -276,7 +282,21 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 CastButton("音画校准", Icons.Rounded.Tune, Modifier.fillMaxWidth(),
                     detail = "调整下次连接时报告的音频延迟",
                     trailing = if (audioDelay == -1) "默认" else "$audioDelay ms") { open(Page.SYNC) }
-                Note("画质为镜像上限。切换画质后请重新连接。")
+                CastButton("镜像优化", Icons.Rounded.Speed, Modifier.fillMaxWidth(),
+                    trailing = if (automatic) "自动" else "手动",
+                    detail = "流畅保护与下次连接的画质") { open(Page.SMOOTH) }
+                Note("画质为镜像上限。播放中按下键微调音画。")
+            }
+            Page.SMOOTH -> {
+                CastButton("流畅保护", Icons.Rounded.Speed, first,
+                    detail = "缓冲短时抖动，有新画面时追赶积压帧",
+                    trailing = if (protect) "已开启" else "已关闭") { vm.set(Prefs.MIRROR_PROTECT, !protect) }
+                CastButton("自动画质", Icons.Rounded.Tune, Modifier.fillMaxWidth(),
+                    detail = "仅在断开后调整，不中断当前投屏",
+                    trailing = if (automatic) "已开启" else "已关闭") { vm.set(Prefs.AUTO_QUALITY, !automatic) }
+                Note("遇到持续丢帧、画面积压或声音断续，下次连接尝试降低一档。连续流畅播放 30 秒后可逐档恢复。")
+                Note("以「${current.label}」为上限，同一台电视上的设备共用。重新启动接收或关闭此项可恢复手动上限。")
+                CastButton("返回画质设置", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth()) { back() }
             }
             Page.SYNC -> {
                 var draft by remember { mutableIntStateOf(if (audioDelay < 0) 250 else audioDelay) }
@@ -309,7 +329,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.7 预览   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.8 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.DEVICES -> {
                 CastButton("防抢投", Icons.Rounded.Devices, first,

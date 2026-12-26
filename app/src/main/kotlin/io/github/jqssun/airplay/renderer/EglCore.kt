@@ -4,6 +4,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
+import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.view.Surface
 
@@ -13,6 +14,7 @@ class EglCore : AutoCloseable {
     private val config: EGLConfig
     private val context: EGLContext
     private val pbuffer: EGLSurface
+    private var timed = false
 
     init {
         EGL14.eglInitialize(display, IntArray(2), 0, IntArray(2), 1)
@@ -33,6 +35,8 @@ class EglCore : AutoCloseable {
             display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0
         )
         makeCurrent()
+        timed = EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS)
+            ?.split(' ')?.contains("EGL_ANDROID_presentation_time") == true
     }
 
     fun makeCurrent(surface: EGLSurface = pbuffer) = EGL14.eglMakeCurrent(display, surface, surface, context)
@@ -42,7 +46,19 @@ class EglCore : AutoCloseable {
 
     fun destroySurface(surface: EGLSurface) = EGL14.eglDestroySurface(display, surface)
 
-    fun swap(surface: EGLSurface) = EGL14.eglSwapBuffers(display, surface)
+    fun swap(surface: EGLSurface, deadlineNs: Long): Boolean {
+        if (timed && deadlineNs - System.nanoTime() in 1..MirrorClock.MAX_WAIT_NS) {
+            // Some vendor drivers advertise this optional extension but reject timestamps.
+            timed = try {
+                EGLExt.eglPresentationTimeANDROID(display, surface, deadlineNs)
+            } catch (_: RuntimeException) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+        }
+        return EGL14.eglSwapBuffers(display, surface)
+    }
 
     fun query(surface: EGLSurface, what: Int): Int {
         val v = IntArray(1)

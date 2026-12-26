@@ -60,6 +60,10 @@ import io.github.jqssun.airplay.renderer.AirPlayVideoPlayer
 import io.github.jqssun.airplay.renderer.videoPositionMs
 import io.github.jqssun.airplay.renderer.AudioRenderer
 import io.github.jqssun.airplay.renderer.VideoRenderer
+import io.github.jqssun.airplay.renderer.MirrorHealth
+import io.github.jqssun.airplay.renderer.MirrorLimit
+import io.github.jqssun.airplay.renderer.MirrorQuality
+import io.github.jqssun.airplay.renderer.MirrorReport
 import io.github.jqssun.airplay.viewmodel.DebugInfo
 import java.net.NetworkInterface
 import java.security.SecureRandom
@@ -210,6 +214,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         videoRenderer.hideMirror(hidden)
     }
     val casting = control.session
+    private val connectionGeneration = java.util.concurrent.atomic.AtomicLong()
+    private var mirrorQuality = MirrorQuality(null)
+    var mirrorReport = MirrorReport()
+        private set
     private val _waitingForNext = MutableStateFlow(false)
     val waitingForNext = _waitingForNext.asStateFlow()
 
@@ -384,6 +392,14 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             }
         }
         lifecycleScope.launch {
+            prefs.observe { this[Prefs.MIRROR_PROTECT] }.collect { videoRenderer.protect = it }
+        }
+        lifecycleScope.launch {
+            casting.collectLatest { session ->
+                if (session?.mode == CastMode.MIRROR && !session.hidden) monitorMirror(session)
+            }
+        }
+        lifecycleScope.launch {
             prefs.audioConfigFlow()
                 .debounce(AUDIO_CONFIG_DEBOUNCE_MS)
                 .collect { audioRenderer.updateConfig(it) }
@@ -421,8 +437,42 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     fun refreshDiscovery() { nsdManager?.refreshSoon() }
     fun checkNetwork() { nsdManager?.checkNetwork() }
 
+    private suspend fun monitorMirror(session: CastSession) {
+        val connection = connectionGeneration.get()
+        val v = videoRenderer
+        var number = v.sessionNumber
+        var health = MirrorHealth()
+        while (session === casting.value && connection == connectionGeneration.get()) {
+            if (v.sessionNumber != number) {
+                number = v.sessionNumber
+                health = MirrorHealth()
+            }
+            val audio = audioRenderer.audioDebug()
+            health.sample(MirrorHealth.Sample(SystemClock.elapsedRealtime(), v.frameCount,
+                v.droppedFrames, v.codecErrors, audio?.underruns ?: 0, v.caughtUp))
+            if (session !== casting.value || connection != connectionGeneration.get()) return
+            mirrorQuality.suggest(connection, health.step)
+            val reason = health.reason ?: if (v.codecErrors > 0 && v.outputFrames == 0L)
+                "未能解码镜像画面" else null
+            mirrorReport = MirrorReport(mirrorQuality.current, mirrorQuality.proposed, reason,
+                _videoResolution.value, v.recentFps(), v.droppedFrames, v.caughtUp, v.cushionMs, audio?.backlogMs)
+            delay(2000)
+        }
+    }
+
     private val applyWhenIdle = Runnable {
-        if (_connectionCount.value == 0 && pendingSettings && hostVisible) _restartServer()
+        if (_connectionCount.value != 0 || nativeHandle == 0L || _serverState.value != ServerState.RUNNING)
+            return@Runnable
+        if (pendingSettings) {
+            if (hostVisible) _restartServer()
+            return@Runnable
+        }
+        if (!prefs[Prefs.AUTO_QUALITY]) return@Runnable
+        val next = mirrorQuality.idle(connectionGeneration.get()) ?: return@Runnable
+        val (w, h) = videoRenderer.maxResolution()
+        NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", next.fps)
+        NativeBridge.nativeSetDisplaySize(nativeHandle, minOf(w, next.width), minOf(h, next.height), next.fps)
+        mirrorReport = mirrorReport.copy(limit = next, next = next)
     }
     var hostVisible = false
     private val stopWhenIdle = Runnable {
@@ -493,6 +543,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
         // apply settings from preferences
         val maxFps = prefs[Prefs.MAX_FPS]
+        mirrorQuality = MirrorQuality(if (prefs[Prefs.AUTO_QUALITY])
+            MirrorLimit.ceiling(prefs[Prefs.RESOLUTION], maxFps) else null)
+        mirrorReport = MirrorReport(mirrorQuality.current)
+        videoRenderer.protect = prefs[Prefs.MIRROR_PROTECT]
         val overscanned = prefs[Prefs.OVERSCANNED]
         val audioLatencyMs = prefs[Prefs.AUDIO_LATENCY_MS]
         val (reqW, reqH) = _displaySize(clamp = false)
@@ -634,6 +688,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _shutdown() {
+        mirrorQuality = MirrorQuality(null)
+        mirrorReport = MirrorReport()
         _waitingForNext.value = false
         sleepTimer.end()
         pendingSettings = false
@@ -765,7 +821,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     // RaopCallbackHandler (called from native threads)
 
     override fun onVideoData(data: ByteArray, ntpTimeNs: Long, isH265: Boolean) {
-        videoRenderer.feedFrame(data, ntpTimeNs, isH265)
+        val delayMs = casting.value?.adjustment?.delayMs?.value ?: 0
+        videoRenderer.feedFrame(data, ntpTimeNs, isH265, delayMs)
     }
 
     override fun onVideoSessionPoll() {
@@ -939,7 +996,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onConnectionInit() {
         _waitingForNext.value = false
         val firstConnection = _connectionCount.value == 0
-        if (firstConnection) streamEpoch = Any()
+        if (firstConnection) {
+            streamEpoch = Any()
+            connectionGeneration.incrementAndGet()
+        }
         _connectionCount.update { it + 1 }
         log("Sender connected (${_connectionCount.value})")
         if (firstConnection && shouldLaunchOnConnect()) launchMainActivity()
@@ -1208,7 +1268,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     fun collectDebugInfo() = DebugInfo(
         videoCodec = videoRenderer.codecName,
         videoRes = _videoResolution.value,
-        videoFps = videoRenderer.fps,
+        videoFps = videoRenderer.recentFps(),
         videoBitrate = videoRenderer.bitrateBps,
         videoFrames = videoRenderer.frameCount,
         droppedFrames = videoRenderer.droppedFrames,

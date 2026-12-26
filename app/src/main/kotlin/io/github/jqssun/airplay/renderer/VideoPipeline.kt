@@ -170,10 +170,10 @@ class VideoPipeline {
         st.updateTexImage()
         st.getTransformMatrix(texMatrix)
         hasFrame = true
-        _render()
+        _render(st.timestamp)
     }
 
-    private fun _render() {
+    private fun _render(deadlineNs: Long = 0L) {
         GLES20.glViewport(0, 0, winW, winH)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
@@ -187,7 +187,7 @@ class VideoPipeline {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(aPos)
         GLES20.glDisableVertexAttribArray(aTex)
-        egl?.swap(window)
+        egl?.swap(window, deadlineNs)
     }
 
     private fun _initGl() {
