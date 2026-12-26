@@ -26,6 +26,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.service.CastSession
+import io.github.jqssun.airplay.service.CastReport
 import io.github.jqssun.airplay.renderer.MirrorReport
 import io.github.jqssun.airplay.service.PairingPrompt
 import io.github.jqssun.airplay.ui.theme.Apricot
@@ -98,7 +99,7 @@ internal fun MirrorViewport(
 }
 
 @Composable
-private fun DevicePanel(title: String, close: () -> Unit, content: @Composable ColumnScope.(Modifier) -> Unit) {
+internal fun DevicePanel(title: String, close: () -> Unit, content: @Composable ColumnScope.(Modifier) -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         TelevisionFrame {
             val focus = remember { FocusRequester() }
@@ -116,8 +117,23 @@ private fun DevicePanel(title: String, close: () -> Unit, content: @Composable C
 @Composable
 internal fun CastActions(
     session: CastSession, receiver: String, close: () -> Unit,
-    switch: () -> Unit, togglePrivacy: () -> Unit
+    switch: () -> Unit, togglePrivacy: () -> Unit, liveReport: (() -> CastReport?)? = null
 ) {
+    var inspecting by remember(session) { mutableStateOf(false) }
+    if (inspecting && liveReport != null) {
+        DevicePanel("实时投屏报告", { inspecting = false }) { first ->
+            var report by remember(session) { mutableStateOf(liveReport()) }
+            LaunchedEffect(session) {
+                while (true) {
+                    delay(2000)
+                    report = liveReport()
+                }
+            }
+            report?.let { ReportDetails(it) } ?: Note("当前没有可用的投屏统计。")
+            CastButton("返回本次投屏", Icons.Rounded.ChevronRight, first) { inspecting = false }
+        }
+        return
+    }
     DevicePanel("本次投屏", close) { first ->
         var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
         LaunchedEffect(session) {
@@ -136,6 +152,7 @@ internal fun CastActions(
             CastButton(if (session.hidden) "恢复画面和声音" else "遮挡画面并静音", Icons.Rounded.Lock,
                 detail = "遮挡期间仍在传输，处理敏感信息前请断开", onClick = togglePrivacy)
         }
+        if (liveReport != null) CastButton("实时投屏报告", Icons.Rounded.Speed) { inspecting = true }
     }
 }
 

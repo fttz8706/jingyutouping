@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜屿投屏 · 投屏诊断与恢复</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0 auto;max-width:794px;color:#162c45;background:#fff;font:15px/1.65 "PingFang SC","Noto Sans CJK SC",sans-serif}
+header{background:linear-gradient(90deg,#081832eb,#0d214639),url(../app/src/main/res/drawable-nodpi/bay.png) center 60%/cover;color:white;padding:31px 50px 34px}
+.brand,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}
+.brand b{color:#ffcfad}
+h1{font-size:34px;line-height:1.35;margin:19px 0 5px;letter-spacing:1px}
+header p{color:#dceaff;margin:0}
+main{padding:28px 50px 18px}
+h2{font-size:21px;margin:0 0 8px;line-height:1.45}
+p{margin:0 0 15px}
+h2{display:flex;align-items:center;gap:10px}
+h2 span{display:grid;place-items:center;background:#173e69;color:#fff;width:26px;height:26px;border-radius:50%;font-size:14px}
+section+section{margin-top:23px}
+figure{background:#0b1f39;border-radius:18px;padding:19px 24px 23px;margin:14px 0 21px;color:white}
+figcaption{display:flex;align-items:center;justify-content:space-between;color:#ceddf0;font-size:13px}
+figcaption b{font-size:17px;color:#ffcfad}
+.grid{display:grid;grid-template-columns:180px auto;gap:20px;margin-top:13px}
+nav{display:grid;gap:7px;font-size:14px}
+nav span{padding:6px 15px;background:#ffffff12;border-radius:30px}
+nav span:first-child{background:#fff;color:#0a2341;font-weight:700}
+article{background:#133255;padding:13px 18px;border-radius:12px;font-size:14px;display:grid;gap:5px}
+strong{color:#ffceaa;font-size:17px}
+small{color:#cddbee;font-size:13px}
+dl{display:grid;grid-template-columns:139px 1fr;gap:10px;margin:12px 0 0}
+dt{font-weight:700;color:#174577}dd{margin:0}
+aside{padding:14px 20px;background:#edf4fa;border-radius:13px;margin:20px 0 0;font-size:14px}
+footer{margin-top:21px;padding:13px 0 0;border-top:1px solid #d9e2ed;color:#405977;font-size:13px}
+@media screen and (max-width:640px){header,main{padding:22px}h1{font-size:26px}h2{font-size:18px}dl,.grid{grid-template-columns:1fr}figure{padding:15px}figcaption,footer,.brand{flex-wrap:wrap;font-size:12px}}
+</style>
+<header>
+<div class="brand"><b>镜屿投屏</b><span>1.9 预览版　/　投屏诊断与恢复</span></div>
+<h1>投屏卡住了，先看电视上的报告</h1>
+<p>适用于从 iPhone、Mac Pro 或 Mac mini 发起的屏幕镜像、视频直投和音乐播放。</p>
+</header>
+<main>
+<section>
+<h2><span>1</span>在哪里查看？</h2>
+<p><b>投屏中</b>　镜像按上键，音乐按返回键，视频直投选顶部设备图标。选择「实时投屏报告」。<br>
+<b>结束后</b>　进入「设置 → 连接诊断 → 投屏报告与电视资源」，用上下键查看最近 5 次投屏。</p>
+<figure>
+<figcaption><b>投屏报告</b><span>操作示意　·　以下为示例数据</span></figcaption>
+<div class="grid">
+<nav><span>12-26 19:40　视频直投</span><span>12-26 16:25　屏幕镜像</span><span>12-26 09:50　音乐播放</span></nav>
+<article>
+<small>视频直投　·　24:18　·　播放完成</small>
+<strong>直投曾在重试后恢复</strong>
+<div>缓冲及等待 0:26　·　重试 1 次</div>
+<div>因缓冲停滞重试 1 次　·　重试后恢复 1 次</div>
+</article>
+</div>
+</figure>
+</section>
+<section>
+<h2><span>2</span>先看异常提示，再决定怎么处理</h2>
+<dl>
+<dt>直投缓冲停滞</dt><dd>播放和缓冲位置连续 20 秒不变时，电视会尝试恢复。与网络错误共用两次重试机会。若已恢复，可以继续观看。仍失败时请检查片源和网络。</dd>
+<dt>镜像连接重置</dt><dd>等电视回到就绪状态，从手机或 Mac 重新选择电视。反复发生时试用「画质 → 省带宽」。普通断开和静止桌面都可能没有错误提示。</dd>
+<dt>镜像丢帧或积压</dt><dd>丢帧表示解码输入受阻，追帧表示跳过已解码的旧画面。先用网线连接电视，或开启「画质 → 镜像优化 → 流畅保护」。</dd>
+<dt>片源受限或过期</dt><dd>在原应用确认播放权限并重新投送。若提示格式不兼容，可尝试屏幕镜像。</dd>
+</dl>
+</section>
+<section>
+<h2><span>3</span>看清“当前状态”和历史数据</h2>
+<p>报告页顶部显示此刻的电视资源。单次报告记录投屏时采到的应用堆峰值和电视最低可用内存。应用堆只涵盖 Java 堆，无法代表全部占用。系统若提示低内存或较高热压力，可关闭闲置应用并检查散热。</p>
+</section>
+<aside><b>报告保存在电视接收服务的内存中。</b>　不含片名、设备名称、网络地址或验证码。服务销毁后自动清空，也可在列表下方选择「清空报告 → 确认清空」。收藏与观看进度不受影响。</aside>
+<footer><span>镜屿投屏　·　Redmi 电视遥控器指南</span><span>AirPlay 投屏　 /　 1</span></footer>
+</main>
+</html>

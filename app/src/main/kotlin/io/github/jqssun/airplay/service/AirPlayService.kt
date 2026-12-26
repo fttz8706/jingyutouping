@@ -209,12 +209,21 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     private val pairing = PairingRequests()
     val prompt = pairing.prompt
+    internal val diagnostics = CastDiagnostics(SystemClock::elapsedRealtime, System::currentTimeMillis)
+    @Volatile private var musicStream = false
+    private val connectionGeneration = java.util.concurrent.atomic.AtomicLong()
+    private fun mirrorCounts() = videoRenderer.run { MirrorCounts(frameCount, outputFrames, droppedFrames, caughtUp, codecErrors) }
     private val control = CastControl(SystemClock::elapsedRealtime) { hidden ->
         audioRenderer.muteMirror(hidden)
         videoRenderer.hideMirror(hidden)
+    }.apply {
+        onTransition = { next ->
+            // After mirror teardown the protocol may enter an audio placeholder without a music stream.
+            val real = next?.takeUnless { it.mode == CastMode.MUSIC && !musicStream }
+            diagnostics.transition(real, connectionGeneration.get(), mirrorCounts())
+        }
     }
     val casting = control.session
-    private val connectionGeneration = java.util.concurrent.atomic.AtomicLong()
     private var mirrorQuality = MirrorQuality(null)
     var mirrorReport = MirrorReport()
         private set
@@ -230,6 +239,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     fun switchDevice(expected: CastSession) {
         if (_serverState.value != ServerState.RUNNING || casting.value !== expected) return
         // Stops the old sender, revokes its PIN and cancels playback jobs before advertising again.
+        diagnostics.ending(expected, CastEnd.SWITCH)
         _restartServer()
         _waitingForNext.value = _serverState.value == ServerState.RUNNING && _connectionCount.value == 0
     }
@@ -358,7 +368,14 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             _videoPlaybackSize.value = width to height
         }
         airPlayVideoPlayer.onTitle = { _videoTitle.value = it ?: "" }
-        airPlayVideoPlayer.onEnded = { _endVideoPlayback("AirPlay Video stopped (player)") }
+        airPlayVideoPlayer.onRetry = diagnostics::retry
+        airPlayVideoPlayer.onBuffering = diagnostics::video
+        airPlayVideoPlayer.onEnded = { owner, failure ->
+            if (casting.value === owner) {
+                diagnostics.ending(owner, if (failure == null) CastEnd.FINISHED else CastEnd.FAILED, failure)
+                _endVideoPlayback("AirPlay Video stopped (player)")
+            }
+        }
         airPlayVideoPlayer.onPlaybackInfo = { snapshot ->
             if (nativeHandle != 0L) {
                 NativeBridge.nativeUpdatePlaybackInfo(nativeHandle, snapshot.position, snapshot.duration, snapshot.rate, snapshot.ready)
@@ -388,6 +405,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             sleepTimer.watch {
                 // Ending reception is local. A delayed DACP command could reach a different sender.
                 if (!musicOnly() || musicSleep.value != null) return@watch
+                diagnostics.ending(casting.value, CastEnd.TIMER)
                 if (hostVisible || prefs[Prefs.RUN_IN_BACKGROUND]) _restartServer() else stopServer()
             }
         }
@@ -397,6 +415,24 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         lifecycleScope.launch {
             casting.collectLatest { session ->
                 if (session?.mode == CastMode.MIRROR && !session.hidden) monitorMirror(session)
+            }
+        }
+        lifecycleScope.launch {
+            casting.collectLatest { session ->
+                if (session == null || diagnostics.current(session) == null) return@collectLatest
+                var nextReading = 0L
+                while (session === casting.value) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= nextReading) {
+                        diagnostics.resources(session, readTvResources(applicationContext))
+                        nextReading = now + 10_000
+                    }
+                    if (session.mode == CastMode.MUSIC) {
+                        val audio = audioRenderer.audioDebug()
+                        diagnostics.sample(session, null, audio?.underruns, audio?.decodeErrors)
+                    }
+                    delay(if (session.mode == CastMode.MUSIC) 2000L else 10_000L)
+                }
             }
         }
         lifecycleScope.launch {
@@ -451,6 +487,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             health.sample(MirrorHealth.Sample(SystemClock.elapsedRealtime(), v.frameCount,
                 v.droppedFrames, v.codecErrors, audio?.underruns ?: 0, v.caughtUp))
             if (session !== casting.value || connection != connectionGeneration.get()) return
+            diagnostics.sample(session, mirrorCounts(), audio?.underruns, audio?.decodeErrors)
             mirrorQuality.suggest(connection, health.step)
             val reason = health.reason ?: if (v.codecErrors > 0 && v.outputFrames == 0L)
                 "未能解码镜像画面" else null
@@ -517,7 +554,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airplay:server").apply { acquire() }
 
-        nsdManager = NsdServiceManager(this) { discovery.value = it }.apply { acquireMulticastLock() }
+        nsdManager = NsdServiceManager(this, diagnostics::network) { discovery.value = it }.apply { acquireMulticastLock() }
 
         val hwAddr = getHwAddr()
         val keyFile = filesDir.resolve("airplay.pem").absolutePath
@@ -688,6 +725,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _shutdown() {
+        diagnostics.ending(casting.value, CastEnd.RECEIVER)
+        musicStream = false
         mirrorQuality = MirrorQuality(null)
         mirrorReport = MirrorReport()
         _waitingForNext.value = false
@@ -782,6 +821,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     fun stopVideoPlayback() {
         _videoPollSuppressed = true
+        diagnostics.ending(casting.value?.takeIf { it.mode == CastMode.VIDEO }, CastEnd.STOPPED)
         _endVideoPlayback("AirPlay Video stopped (local)")
     }
 
@@ -834,6 +874,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         // A direct video session can start without a separate audio-format callback.
         if (prompt.value != null) clearPin()
         control.start(CastMode.VIDEO)
+        val owner = casting.value?.takeIf { it.mode == CastMode.VIDEO } ?: return
         _videoPlaySeq.value++
         _videoPollSuppressed = false
         val startMs = videoPositionMs(startPositionSeconds) ?: 0L
@@ -842,7 +883,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _videoPlaybackSize.value = null
         _videoTitle.value = ""
         _videoPlaybackActive.value = true
-        airPlayVideoPlayer.play(location, startMs)
+        airPlayVideoPlayer.play(location, startMs, owner)
         // claim media-button routing for keys that arrive as media-session events
         mediaSession?.isActive = true
         log("AirPlay Video play at ${startMs}ms")
@@ -856,10 +897,14 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         airPlayVideoPlayer.setRate(rate)
     }
 
-    override fun onVideoStop() = _endVideoPlayback("AirPlay Video stopped")
+    override fun onVideoStop() {
+        diagnostics.ending(casting.value?.takeIf { it.mode == CastMode.VIDEO }, CastEnd.STOPPED)
+        _endVideoPlayback("AirPlay Video stopped")
+    }
 
     override fun onAudioFormat(ct: Int, spf: Int, usingScreen: Boolean) {
         // This callback corresponds to a new RTP stream, not a track change or a TCP connection.
+        musicStream = !usingScreen
         if (usingScreen) sleepTimer.end() else sleepTimer.begin()
         clearPin()
         audioRenderer.start()
@@ -1009,6 +1054,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _connectionCount.update { (it - 1).coerceAtLeast(0) }
         if (_connectionCount.value == 0) {
             val ended = Any()
+            musicStream = false
             streamEpoch = ended
             sleepTimer.end()
             _mainHandler.removeCallbacks(stopWhenIdle)
@@ -1052,6 +1098,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onConnectionReset(reason: Int) {
+        if (reason == 1) diagnostics.resetMirror(connectionGeneration.get())
         sleepTimer.end()
         log("Connection reset: $reason")
     }
@@ -1112,6 +1159,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onAudioTeardown() {
+        musicStream = false
         sleepTimer.end()
         _setPlaying(false)
     }
@@ -1123,6 +1171,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     override fun onMirrorRunning(running: Boolean) {
         if (running) {
+            musicStream = false
             control.end(CastMode.MUSIC)
             sleepTimer.end()
             videoRenderer.startSession()

@@ -28,6 +28,8 @@ class MirrorAdjustment {
 class CastControl(private val now: () -> Long, private val mask: (Boolean) -> Unit) {
     private val current = MutableStateFlow<CastSession?>(null)
     val session = current.asStateFlow()
+    // Installed before reception starts. Privacy and orientation changes keep the same report.
+    internal var onTransition: ((CastSession?) -> Unit)? = null
 
     @Synchronized
     fun start(mode: CastMode) {
@@ -35,7 +37,9 @@ class CastControl(private val now: () -> Long, private val mask: (Boolean) -> Un
         // Resolution changes (including device rotation) belong to the same mirror.
         if (mode == CastMode.MIRROR && previous?.mode == mode) return
         if (previous?.hidden == true) mask(false)
-        current.value = CastSession(mode, now())
+        val next = CastSession(mode, now())
+        onTransition?.invoke(next)
+        current.value = next
     }
 
     @Synchronized
@@ -51,6 +55,7 @@ class CastControl(private val now: () -> Long, private val mask: (Boolean) -> Un
         val previous = current.value ?: return
         if (mode != null && previous.mode != mode) return
         if (previous.hidden) mask(false)
+        onTransition?.invoke(null)
         current.value = null
     }
 }

@@ -17,6 +17,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import io.github.jqssun.airplay.service.CastSession
 
 // Media3 converts milliseconds to microseconds internally.
 internal fun videoPositionMs(seconds: Float): Long? {
@@ -53,6 +54,9 @@ class AirPlayVideoPlayer(private val context: Context) {
     private val generation = AtomicLong()
     private var current = 0L
     private var recovery: PlaybackRecovery? = null
+    private val bufferWatch = BufferWatch()
+    private var owner: CastSession? = null
+    private var scrubbing = false
     private fun later(delayMs: Long, block: () -> Unit): () -> Unit {
         val task = Runnable(block)
         mainHandler.postDelayed(task, delayMs)
@@ -64,19 +68,61 @@ class AirPlayVideoPlayer(private val context: Context) {
     var onPlaybackInfo: ((PlaybackSnapshot) -> Unit)? = null
     var onVideoSize: ((width: Int, height: Int, aspect: Float) -> Unit)? = null
     var onTitle: ((String?) -> Unit)? = null
-    var onEnded: (() -> Unit)? = null
+    var onEnded: ((CastSession, Failure?) -> Unit)? = null
+    var onRetry: ((CastSession, Failure) -> Unit)? = null
+    var onBuffering: ((CastSession, Boolean, Boolean) -> Unit)? = null
 
     private val _reportTick = object : Runnable {
         override fun run() {
             if (current != generation.get() || player == null) return
+            val p = player ?: return
+            val waiting = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady &&
+                !scrubbing && p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            if (bufferWatch.stalled(SystemClock.elapsedRealtime(), waiting, p.currentPosition, p.bufferedPosition)) {
+                retryOrEnd(p, Failure.STALLED, p.isCurrentMediaItemLive)
+                if (current != generation.get()) return
+            }
             _reportPlaybackInfo()
             mainHandler.postDelayed(this, REPORT_INTERVAL_MS)
         }
     }
 
     private fun fail(failure: Failure) {
+        val session = owner ?: return
+        if (current != generation.get()) return
         android.widget.Toast.makeText(context, failure.hint, android.widget.Toast.LENGTH_LONG).show()
-        onEnded?.invoke()
+        onEnded?.invoke(session, failure)
+    }
+
+    private fun retryOrEnd(p: ExoPlayer, failure: Failure, live: Boolean) {
+        val epoch = current
+        val session = owner ?: return
+        if (epoch != generation.get() || p !== player) return
+        bufferWatch.reset()
+        val position = p.currentPosition
+        val buffered = p.bufferedPosition
+        val scheduled = recovery?.retry(failure, stillWaiting = {
+            // A late packet, user pause or seek during backoff invalidates this intervention.
+            epoch == generation.get() && p === player &&
+                (failure != Failure.STALLED || (p.playWhenReady && !scrubbing &&
+                    p.playbackState == Player.STATE_BUFFERING &&
+                    p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                    p.currentPosition == position && p.bufferedPosition == buffered))
+        }) {
+            if (epoch == generation.get() && p === player) {
+                try {
+                    // prepare() alone is a no-op unless the player is idle.
+                    if (failure == Failure.STALLED) p.stop()
+                    // Keep the current VOD position and playWhenReady, including changes during backoff.
+                    onRetry?.invoke(session, failure)
+                    if (live) p.seekToDefaultPosition()
+                    p.prepare()
+                } catch (_: RuntimeException) {
+                    fail(Failure.OTHER)
+                }
+            }
+        } == true
+        if (!scheduled) fail(failure)
     }
 
     private val _listener = object : Player.Listener {
@@ -90,23 +136,14 @@ class AirPlayVideoPlayer(private val context: Context) {
             val failure = Failure.classify(error.errorCode, http)
             val live = p.isCurrentMediaItemLive || error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
             Log.w(TAG, "playback error: ${error.errorCodeName} http=$http")
-            val scheduled = recovery?.retry(failure) {
-                if (epoch == generation.get() && p === player) {
-                    try {
-                        // Media3 preserves VOD position, pause state and subsequent seeks in IDLE.
-                        if (live) p.seekToDefaultPosition()
-                        p.prepare()
-                    } catch (_: RuntimeException) {
-                        fail(Failure.OTHER)
-                    }
-                }
-            } == true
-            if (!scheduled) fail(failure) else _reportPlaybackInfo()
+            retryOrEnd(p, failure, live)
+            _reportPlaybackInfo()
         }
         override fun onPlaybackStateChanged(state: Int) {
             if (current != generation.get()) return
+            if (state != Player.STATE_BUFFERING) bufferWatch.reset()
             if (state == Player.STATE_READY) recovery?.ready()
-            if (state == Player.STATE_ENDED) onEnded?.invoke()
+            if (state == Player.STATE_ENDED) owner?.let { onEnded?.invoke(it, null) }
         }
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             // duration is usually established here (esp. hls): report so the held /play releases
@@ -123,12 +160,13 @@ class AirPlayVideoPlayer(private val context: Context) {
         }
     }
 
-    fun play(location: String, startPositionMs: Long) {
+    fun play(location: String, startPositionMs: Long, session: CastSession) {
         val epoch = generation.incrementAndGet()
         mainHandler.post {
             if (epoch != generation.get()) return@post
             _stopInternal(reportStopped = false)
             current = epoch
+            owner = session
             recovery = PlaybackRecovery(::later)
             try {
                 val p = ExoPlayer.Builder(context).build()
@@ -162,6 +200,8 @@ class AirPlayVideoPlayer(private val context: Context) {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun setScrubbing(enabled: Boolean) = command { p ->
+        scrubbing = enabled
+        bufferWatch.reset()
         p.isScrubbingModeEnabled = enabled
     }
 
@@ -222,6 +262,9 @@ class AirPlayVideoPlayer(private val context: Context) {
 
     private fun _stopInternal(reportStopped: Boolean) {
         mainHandler.removeCallbacks(_reportTick)
+        owner = null
+        scrubbing = false
+        bufferWatch.reset()
         recovery?.ready()
         recovery = null
         player?.let {
@@ -240,6 +283,8 @@ class AirPlayVideoPlayer(private val context: Context) {
         if (current != generation.get()) return
         recovery?.playing(SystemClock.elapsedRealtime(), p.isPlaying)
         val retry = recovery?.indicator ?: 0
+        owner?.let { onBuffering?.invoke(it, p.playWhenReady && !scrubbing &&
+            (retry > 0 || p.playbackState == Player.STATE_BUFFERING), p.isPlaying) }
         val durationMs = p.duration
         val position = p.currentPosition / 1000f
         // 0 = live/unknown (TIME_UNSET); a real value only exists for vod

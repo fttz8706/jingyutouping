@@ -61,18 +61,22 @@ class Publications(
         val attempt = Attempt()
         entries[service.type] = attempt
         fun complete(name: String?) {
-            if (entries[service.type] !== attempt || !attempt.awaiting) return
+            if (entries[service.type] !== attempt) return
+            // The platform can withdraw a successful registration independently of the other one.
+            val withdrawn = !attempt.awaiting && attempt.status.name != null && name == null
+            if (!attempt.awaiting && !withdrawn) return
             attempt.awaiting = false
             if (!name.isNullOrBlank()) {
                 attempt.cancelTimer()
                 attempt.status = Publication(name)
             } else {
                 attempt.close()
-                val seconds = 1 shl failures.coerceAtMost(5)
+                val backoff = if (withdrawn) 0 else failures
+                val seconds = 1 shl backoff.coerceAtMost(5)
                 attempt.status = Publication(retrySeconds = seconds)
                 attempt.cancelTimer = schedule(seconds * 1000L) {
                     if (entries[service.type] === attempt) {
-                        start(service, failures + 1)
+                        start(service, backoff + 1)
                         reportCurrent()
                     }
                 }
@@ -80,7 +84,7 @@ class Publications(
             reportCurrent()
         }
         // Some vendor NSD implementations never call back on network loss.
-        attempt.cancelTimer = schedule(12_000) { complete(null) }
+        attempt.cancelTimer = schedule(12_000) { if (attempt.awaiting) complete(null) }
         // The platform adapter posts results, including synchronous exceptions, to the looper.
         attempt.unregister = register(service, ::complete)
     }

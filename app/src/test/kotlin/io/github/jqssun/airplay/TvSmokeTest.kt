@@ -12,6 +12,10 @@ import io.github.jqssun.airplay.audio.TrackInfo
 import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.service.CastControl
+import io.github.jqssun.airplay.service.CastReport
+import io.github.jqssun.airplay.service.CastEnd
+import io.github.jqssun.airplay.service.MirrorCounts
+import io.github.jqssun.airplay.ui.ReportScreen
 import io.github.jqssun.airplay.service.PairingRequests
 import io.github.jqssun.airplay.ui.CastActions
 import io.github.jqssun.airplay.ui.ClipProgress
@@ -73,7 +77,9 @@ class TvSmokeTest {
                                 androidx.compose.material3.Text("镜像内容")
                             }
                             if (menu.value) CastActions(session, "客厅电视", { menu.value = false },
-                                { switches++; menu.value = false }, { control.toggle(session) })
+                                { switches++; menu.value = false }, { control.toggle(session) }) {
+                                CastReport(5, CastMode.MIRROR, 0, 60000, mirror = MirrorCounts(600, 598, 2, 3, 0))
+                            }
                         }
                     }
                 }
@@ -97,9 +103,55 @@ class TvSmokeTest {
             assertFalse(muted)
             key(Key.DirectionUp)
             compose.onNodeWithText("继续投屏").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText("结束投屏，换设备").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText("遮挡画面并静音").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText("实时投屏报告").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("输入 600 帧", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("返回本次投屏").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            assertFalse(muted)
+            compose.onNodeWithText("继续投屏").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
             compose.onNodeWithText("结束投屏，换设备").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
             compose.onNodeWithText("本次投屏").assertDoesNotExist()
             assertEquals(1, switches)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun browseFiveReportsAndConfirmClearWithRemote() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            controller.windowFocusChanged(true)
+            val reports = mutableStateOf((1L..5L).map {
+                CastReport(it, if (it == 2L) CastMode.VIDEO else CastMode.MIRROR, it * 60000L, 10000,
+                    CastEnd.DISCONNECTED, mirror = MirrorCounts(it * 100, 80), retries = 1,
+                    peakHeap = 80, minAvailable = 450)
+            })
+            compose.runOnIdle {
+                controller.get().setContent {
+                    AirPlayTheme {
+                        TelevisionFrame { ReportScreen(reports.value, { reports.value = emptyList() }) {} }
+                    }
+                }
+            }
+            fun down() = compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+            fun select(label: String) = compose.onNodeWithText(label).assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("输入 100 帧", substring = true).assertIsDisplayed()
+            down()
+            compose.onNodeWithText("直投已重试").assertIsDisplayed()
+            repeat(3) { down() }
+            compose.onNodeWithText("输入 500 帧", substring = true).assertIsDisplayed()
+            down()
+            select("清空报告")
+            select("保留报告")
+            assertEquals(5, reports.value.size)
+            compose.onNodeWithText("清空报告").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("保留报告").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            select("确认清空")
+            compose.onNodeWithText("还没有投屏报告").assertIsDisplayed()
+            compose.onNodeWithText("返回连接诊断").assertIsFocused()
+            assertTrue(reports.value.isEmpty())
         } finally { controller.pause().stop().destroy() }
     }
 
@@ -649,6 +701,10 @@ class TvSmokeTest {
             back()
             press("连接诊断")
             node("音乐接收").assertExists()
+            press("投屏报告与电视资源")
+            node("电视当前状态").assertIsDisplayed()
+            node("还没有投屏报告").assertIsDisplayed()
+            key("返回连接诊断", Key.DirectionCenter)
             press("扫码测试连接")
             node("连接诊断   /   局域网").assertExists()
             back()

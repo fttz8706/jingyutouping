@@ -17,6 +17,7 @@ import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.CastSession
+import io.github.jqssun.airplay.service.CastReport
 import io.github.jqssun.airplay.service.PairingPrompt
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
 import kotlinx.coroutines.Job
@@ -201,6 +202,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _retry = MutableStateFlow(0)
     val retry = _retry.asStateFlow()
     private val _mirrorReport = MutableStateFlow(MirrorReport())
+    private val _recentReports = MutableStateFlow(emptyList<CastReport>())
+    internal val recentReports = _recentReports.asStateFlow()
+    internal fun currentReport(session: CastSession) = service?.diagnostics?.current(session)
+    internal fun clearReports() {
+        service?.diagnostics?.clear()
+        _recentReports.value = emptyList()
+    }
     val mirrorReport = _mirrorReport.asStateFlow()
     val decoderSummary get() = service?.videoRenderer?.decoderSummary.orEmpty()
     fun refreshDiscovery() { service?.refreshDiscovery() }
@@ -238,6 +246,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _audioOnly.value = false
         _musicSleep.value = null
         _mirrorReport.value = MirrorReport()
+        _recentReports.value = emptyList()
     }
 
     fun startServer() {
@@ -355,6 +364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _discovery.value = it.discovery.value
             _startupIssue.value = it.startupIssue.value
             _mirrorReport.value = it.mirrorReport
+            _recentReports.value = it.diagnostics.recent()
             _connectionCount.value = it.connectionCount.value
             _casting.value = it.casting.value
             _pin.value = it.prompt.value

@@ -71,7 +71,8 @@ fun MainScreen(
             CastActions(activeSession, discovery.mirror?.name ?: name,
                 close = { actions = false },
                 switch = { actions = false; viewModel.switchDevice(activeSession) },
-                togglePrivacy = { actions = false; viewModel.togglePrivacy(activeSession) })
+                togglePrivacy = { actions = false; viewModel.togglePrivacy(activeSession) },
+                liveReport = { viewModel.currentReport(activeSession) })
         }
     }
     val connections by viewModel.connectionCount.collectAsState()

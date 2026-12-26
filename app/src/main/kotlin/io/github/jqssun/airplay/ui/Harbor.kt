@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.util.Date
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS }
 private data class Link(val ip: String = "", val wired: Boolean = false)
 private fun network(context: Context): Link = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -158,14 +158,19 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     fun back() {
         page = when (page) {
             Page.NAME, Page.NETWORK, Page.DEVICES -> Page.SETTINGS
-            Page.CHECK -> Page.NETWORK
+            Page.CHECK, Page.REPORTS -> Page.NETWORK
             Page.SYNC, Page.SMOOTH -> Page.QUALITY
             else -> Page.HOME
         }
     }
     BackHandler(page != Page.HOME) { back() }
     LaunchedEffect(page, grant, running) {
-        if (page !in listOf(Page.PHOTO, Page.CHECK, Page.LIBRARY, Page.CLIP)) focus.requestFocusUntilLanded()
+        if (page !in listOf(Page.PHOTO, Page.CHECK, Page.LIBRARY, Page.CLIP, Page.REPORTS)) focus.requestFocusUntilLanded()
+    }
+    if (page == Page.REPORTS) {
+        val reports by vm.recentReports.collectAsState()
+        ReportScreen(reports, vm::clearReports) { back() }
+        return@TelevisionFrame
     }
     if (page == Page.CLIP) {
         ClipScreen(link.ip, display) { back() }
@@ -329,7 +334,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 1.8 预览   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 1.9 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.DEVICES -> {
                 CastButton("防抢投", Icons.Rounded.Devices, first,
@@ -374,6 +379,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 })
                 CastButton(if (grant) "允许访问" else "扫码测试连接", Icons.Rounded.Wifi,
                     Modifier.focusRequester(focus)) { if (grant) onLocalNetwork() else open(Page.CHECK) }
+                CastButton("投屏报告与电视资源", Icons.Rounded.Speed) { open(Page.REPORTS) }
                 if (running) CastButton("刷新设备广播", Icons.Rounded.Sensors) {
                     vm.refreshDiscovery()
                 }

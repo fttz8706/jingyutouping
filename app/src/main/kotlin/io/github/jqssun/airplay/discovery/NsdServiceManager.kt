@@ -17,7 +17,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import java.net.Inet4Address
 
-class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
+class NsdServiceManager(private val ctx: Context, link: (Boolean) -> Unit = {}, report: (Discovery) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -26,6 +26,7 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
     private var records = emptyList<MdnsService>()
     private var released = false
     private val recovery = LinkRecovery(::currentLink, ::schedule) { online ->
+        link(online)
         publications.replace(if (online) records else emptyList())
     }
 
@@ -95,7 +96,9 @@ class NsdServiceManager(private val ctx: Context, report: (Discovery) -> Unit) {
                 Log.w("Jingyu", "Discovery ${s.type}: $code. Retrying.")
                 main.post { result(null) }
             }
-            override fun onServiceUnregistered(info: NsdServiceInfo?) {}
+            override fun onServiceUnregistered(info: NsdServiceInfo?) {
+                main.post { result(null) }
+            }
             override fun onUnregistrationFailed(info: NsdServiceInfo?, code: Int) {}
         }
         try {

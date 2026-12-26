@@ -152,7 +152,7 @@ class StabilityTest {
         stale.run()
         assertTrue(stale.cancelled)
         assertEquals(0, recovery.indicator)
-        for (failure in Failure.entries.filter { it != Failure.TRANSIENT }) {
+        for (failure in listOf(Failure.ADDRESS, Failure.ACCESS, Failure.FORMAT, Failure.OTHER)) {
             assertFalse(recovery.retry(failure) { fail("Not recoverable") })
         }
         assertTrue(clock.tasks.all { it.cancelled })

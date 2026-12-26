@@ -5,6 +5,7 @@ import androidx.media3.common.PlaybackException as Error
 
 enum class Failure(val hint: String) {
     TRANSIENT("网络未恢复，请检查连接后重新投送"),
+    STALLED("视频长时间没有缓冲进展，请检查片源和网络后重新投送"),
     ADDRESS("视频链接无效或已过期，请从原应用重新投送"),
     ACCESS("视频访问受限，请在原应用检查播放权限"),
     FORMAT("电视无法播放此格式，可尝试屏幕镜像"),
@@ -56,19 +57,47 @@ class PlaybackRecovery(private val later: (Long, () -> Unit) -> (() -> Unit)) {
         indicator = 0
     }
 
-    fun retry(failure: Failure, prepare: () -> Unit): Boolean {
+    fun retry(failure: Failure, stillWaiting: () -> Boolean = { true }, prepare: () -> Unit): Boolean {
         ready()
         stableSince = null
-        if (failure != Failure.TRANSIENT || attempts >= 2) return false
-        indicator = ++attempts
+        if ((failure != Failure.TRANSIENT && failure != Failure.STALLED) || attempts >= 2) return false
+        indicator = attempts + 1
         val ticket = sequence
-        cancel = later(if (attempts == 1) 1500L else 4000L) {
+        cancel = later(if (indicator == 1) 1500L else 4000L) {
             if (ticket == sequence) {
                 sequence++
                 cancel = {}
-                prepare()
+                if (stillWaiting()) {
+                    attempts++
+                    prepare()
+                } else indicator = 0
             }
         }
+        return true
+    }
+}
+
+/** Observe the existing player tick. No extra timer and no wall-clock assumptions. */
+internal class BufferWatch {
+    private var since: Long? = null
+    private var last = 0L
+    private var position = 0L
+    private var buffered = 0L
+
+    fun reset() { since = null }
+
+    fun stalled(now: Long, eligible: Boolean, positionMs: Long, bufferedMs: Long): Boolean {
+        val start = since
+        val gap = now - last
+        last = now
+        if (!eligible || start == null || gap !in 0L..5000L || positionMs != position || bufferedMs != buffered) {
+            since = if (eligible) now else null
+            position = positionMs
+            buffered = bufferedMs
+            return false
+        }
+        if (now - start < 20_000) return false
+        reset()
         return true
     }
 }
