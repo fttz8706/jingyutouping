@@ -31,22 +31,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
+import io.github.jqssun.airplay.renderer.TvMemory
+import io.github.jqssun.airplay.renderer.decodeTvImage
 import io.github.jqssun.airplay.photo.PhotoAlbum
 import io.github.jqssun.airplay.photo.Slide
 import io.github.jqssun.airplay.photo.PhotoServer
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.*
 import java.util.Locale
-
-internal fun qr(link: String): Bitmap {
-    val map = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 600, 600)
-    val pixels = IntArray(600 * 600) {
-        if (map[it % 600, it / 600]) 0xff08162d.toInt() else 0xffffffff.toInt()
-    }
-    return Bitmap.createBitmap(pixels, 600, 600, Bitmap.Config.ARGB_8888)
-}
 
 private fun isPhoto(bytes: ByteArray): Boolean {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -121,7 +113,7 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
                 }
             }
             code?.let {
-                Image(it.asImageBitmap(), "照片投屏二维码",
+                QrImage(it, "照片投屏二维码",
                     Modifier.size(234.dp).clip(RoundedCornerShape(16.dp)))
             }
         }
@@ -140,13 +132,13 @@ internal fun PhotoViewer(album: PhotoAlbum, slide: Slide) {
     var menu by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     val bytes = slide.jpeg ?: return
+    val app = LocalContext.current.applicationContext
+    val compact = remember(app) { TvMemory.read(app).compact }
     var decoded by remember { mutableStateOf<DecodedPhoto?>(null) }
     val latest by rememberUpdatedState(slide)
     LaunchedEffect(slide.photoId) {
         val bitmap = withContext(photoDecoder) {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
-                if (Runtime.getRuntime().maxMemory() < 100L * 1024 * 1024) inPreferredConfig = Bitmap.Config.RGB_565
-            })
+            decodeTvImage(1, compact) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
         }
         if (latest.photoId == slide.photoId) {
             decoded = DecodedPhoto(slide.photoId, latest.revision, latest.rotation, bitmap)

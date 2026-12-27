@@ -103,6 +103,25 @@ class ClipServerTest {
         post("pair", 410, headers = mapOf("X-Code" to server.code, "X-Client" to client))
     }
 
+    @Test fun oneShotExpiryWakeupFollowsPairingAndAcceptedChunks() = loopback(false) {
+        assertEquals(ClipServer.PAIR_MS, server.remainingMs())
+        clock = ClipServer.PAIR_MS - 50
+        assertEquals(50L, server.remainingMs())
+        login()
+        clock += 50 // Old pairing timeout fires after successful pairing.
+        assertEquals(ClipServer.IDLE_MS - 50, server.remainingMs())
+        begin(ClipServer.CHUNK_BYTES.toLong() + 1)
+        clock += ClipServer.IDLE_MS - 1
+        assertEquals(1L, server.remainingMs())
+        post("chunk", body = ByteArray(ClipServer.CHUNK_BYTES), headers = mapOf("X-Offset" to "0"))
+        clock++
+        assertEquals(ClipServer.IDLE_MS - 1, server.remainingMs())
+        post("status")
+        clock += ClipServer.IDLE_MS
+        assertEquals(0L, server.remainingMs())
+        post("status", 410)
+    }
+
     @Test fun pollingCannotExtendIdleUpload() = loopback {
         begin(10)
         clock = ClipServer.IDLE_MS - 1
@@ -131,6 +150,7 @@ class ClipServerTest {
         post("cancel", 409)
         begin(1, 409)
         clock += ClipServer.IDLE_MS
+        assertEquals(Long.MAX_VALUE, server.remainingMs())
         assertFalse(server.expired())
         ClipCache.sweep(tmp.root)
         assertTrue(ready.isFile)

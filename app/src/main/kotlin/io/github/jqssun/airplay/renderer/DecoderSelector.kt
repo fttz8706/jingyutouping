@@ -15,6 +15,32 @@ import android.util.Log
 class DecoderSelector(private val ctx: Context) {
 
     var maxOperatingRate: Boolean? = null
+    internal data class Request(val w: Int, val h: Int, val fps: Int, val h265: Boolean?)
+    internal data class Selection(
+        val request: Request, val avc: MediaCodecInfo?, val hevc: MediaCodecInfo?,
+        val maxSize: Pair<Int, Int>
+    )
+    private var last: Selection? = null
+
+    // Cold codec discovery can enter EGL and the media service. Never hold the renderer lock
+    // while probing. Reuse the last successful result across name, PIN and device changes.
+    @Synchronized
+    internal fun probe(request: Request): Selection {
+        last?.takeIf { it.request == request }?.let { return it }
+        val (w, h, fps, h265) = request
+        val avc = runCatching { avc() }.getOrNull()
+            ?: runCatching { software(AVC, w, h) }.getOrNull()
+        val hevc = if (h265 == false) null else runCatching {
+            hevc(avc, w, h, fps, force = h265 == true)
+        }.getOrNull()
+        val limit = listOfNotNull(avc?.let { it to AVC }, hevc?.let { it to HEVC })
+            .map { (info, mime) ->
+                runCatching { info.videoCaps(mime).let { it.supportedWidths.upper to it.supportedHeights.upper } }
+                    .getOrDefault(1920 to 1080)
+            }.reduceOrNull { a, b -> minOf(a.first, b.first) to minOf(a.second, b.second) }
+            ?: (1920 to 1080)
+        return Selection(request, avc, hevc, limit).also { if (avc != null) last = it }
+    }
 
     private val emulator = Build.HARDWARE == "ranchu" || Build.HARDWARE == "cheets" || Build.BRAND == "Android-x86"
 
@@ -39,8 +65,6 @@ class DecoderSelector(private val ctx: Context) {
             }
             // software hevc that can crash on streams
             add("OMX.qcom.video.decoder.hevcswvdec"); add("OMX.SEC.hevc.sw.dec")
-            // adreno 3xx qti hevc broken
-            if (adreno < 400) add("OMX.qcom.video.decoder.hevc")
         }
     }
 
@@ -55,9 +79,7 @@ class DecoderSelector(private val ctx: Context) {
             if (Build.VERSION.SDK_INT >= 28) add("omx.realtek")
             add("omx.hisi")
             add("c2.")
-            if (adreno >= 400) addAll(qti)
             if (fireOs) { add("omx.mtk"); add("omx.amlogic") }
-            if ("powervr" in glRenderer) add("omx.mtk")
         }
     }
 
@@ -73,13 +95,15 @@ class DecoderSelector(private val ctx: Context) {
 
     fun software(mime: String, w: Int, h: Int): MediaCodecInfo? =
         MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.firstOrNull { info ->
-            !info.isEncoder && info.supportsMime(mime) &&
-                (if (Build.VERSION.SDK_INT >= 29) info.isSoftwareOnly
-                else info.name.lowercase().let {
-                    it.startsWith("omx.google.") || it.startsWith("c2.android.") ||
-                        (!it.startsWith("omx.") && !it.startsWith("c2."))
-                })
-        }?.takeIf { _portraitSafe(w, h, it.videoCaps(mime)::isSizeSupported) }
+            runCatching {
+                !info.isEncoder && info.supportsMime(mime) &&
+                    (if (Build.VERSION.SDK_INT >= 29) info.isSoftwareOnly
+                    else info.name.lowercase().let {
+                        it.startsWith("omx.google.") || it.startsWith("c2.android.") ||
+                            (!it.startsWith("omx.") && !it.startsWith("c2."))
+                    }) && _portraitSafe(w, h, info.videoCaps(mime)::isSizeSupported)
+            }.getOrDefault(false)
+        }
 
     fun adaptive(info: MediaCodecInfo, mime: String) = !_inList(noAdaptive, info.name) &&
         runCatching { info.getCapabilitiesForType(mime).isFeatureSupported(CodecCapabilities.FEATURE_AdaptivePlayback) }
@@ -117,14 +141,20 @@ class DecoderSelector(private val ctx: Context) {
         return set
     }
 
+    private val regular by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }
+
     private fun _decoders(mime: String) =
-        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
-            !info.isEncoder && (Build.VERSION.SDK_INT < 29 || !info.isAlias) &&
-                info.supportsMime(mime) && !_blacklisted(info)
+        regular.filter { info ->
+            runCatching {
+                !info.isEncoder && (Build.VERSION.SDK_INT < 29 || !info.isAlias) &&
+                    info.supportsMime(mime) && !_blacklisted(info)
+            }.getOrDefault(false)
         }
 
     private fun _blacklisted(info: MediaCodecInfo) =
-        (!emulator && Build.VERSION.SDK_INT >= 29 && info.isSoftwareOnly) || _inList(blacklist, info.name)
+        (!emulator && Build.VERSION.SDK_INT >= 29 && info.isSoftwareOnly) || _inList(blacklist, info.name) ||
+            // Only affected devices need a GL context to check the Adreno generation.
+            (info.name.startsWith("OMX.qcom.video.decoder.hevc", true) && adreno < 400)
 
     private fun _probableSafe(mime: String, profile: Int) = try {
         _knownSafe(mime, profile)
@@ -156,7 +186,10 @@ class DecoderSelector(private val ctx: Context) {
         // class 12+ provides 1080p60
         Build.VERSION.SDK_INT >= 31 && Build.VERSION.MEDIA_PERFORMANCE_CLASS >= 31 -> true
         _lowLatency(info, HEVC) -> true
-        else -> _inList(hevcWhitelist, info.name)
+        _inList(hevcWhitelist, info.name) -> true
+        _inList(qti, info.name) -> adreno >= 400
+        info.name.startsWith("omx.mtk", true) -> "powervr" in glRenderer
+        else -> false
     }
 
     private fun _canMeet(caps: VideoCapabilities, w: Int, h: Int, fps: Int): Boolean {

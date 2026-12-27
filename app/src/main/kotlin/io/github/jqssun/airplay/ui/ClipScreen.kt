@@ -2,7 +2,6 @@
 package io.github.jqssun.airplay.ui
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -16,7 +15,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +28,9 @@ import io.github.jqssun.airplay.clip.ClipServer
 import io.github.jqssun.airplay.clip.ClipState
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 
 @Composable
 internal fun ClipScreen(ip: String, receiver: String, leave: () -> Unit) {
@@ -80,8 +81,9 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
                 qr(channel.address + "/#" + channel.code)
             }
             server = channel
+            val finished = channel.state.filter { it.ready != null }
+            val moved = snapshotFlow { latestIp }.filter { it.isNotEmpty() && it != host }
             while (true) {
-                delay(1000)
                 if (channel.state.value.ready != null) {
                     // Allow a lost completion response to be recovered. Playback needs no network.
                     delay(30_000)
@@ -93,10 +95,12 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
                     error = "电视网络地址已变化，请重新配对。"
                     break
                 }
-                if (withContext(Dispatchers.IO) { channel.expired() }) {
+                val remaining = withContext(Dispatchers.IO) { channel.remainingMs() }
+                if (remaining == 0L) {
                     error = "连接已过期，按确认键生成新的配对码。"
                     break
                 }
+                withTimeoutOrNull(remaining) { merge<Any>(finished, moved).first() }
             }
         } catch (e: CancellationException) {
             throw e
@@ -156,7 +160,7 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
             }
         }
         if (failure == null && !state.paired) code?.let {
-            Image(it.asImageBitmap(), "短片配对二维码", Modifier.size(232.dp).clip(RoundedCornerShape(16.dp)))
+            QrImage(it, "短片配对二维码", Modifier.size(232.dp).clip(RoundedCornerShape(16.dp)))
         }
     }
 }
@@ -173,7 +177,9 @@ internal fun ClipProgress(state: ClipState) {
         })
     } else {
         val percent = state.received * 100 / state.total
-        Text("$percent%    ·    ${state.received / 1024} / ${(state.total + 1023) / 1024} KiB",
+        val totalKiB = (state.total + 1023) / 1024
+        val receivedKiB = if (state.received == state.total) totalKiB else state.received / 1024
+        Text("$percent%    ·    $receivedKiB / $totalKiB KiB",
             fontSize = 20.sp, color = Apricot)
         LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth(),
             color = Apricot, trackColor = Color.White.copy(alpha = .2f))

@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,8 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.service.CastMode
@@ -91,15 +90,8 @@ fun MainScreen(
     }
 
     val activity = LocalContext.current as? Activity
-    val videoScreen = videoPlaybackActive || videoSessionPending
-    LaunchedEffect(isInPip) {
-        val window = activity?.window ?: return@LaunchedEffect
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    }
 
-    if (videoScreen) {
+    if (videoPlaybackActive) {
         val videoPlaybackAspect by viewModel.videoPlaybackAspect.collectAsState()
         val playback: @Composable () -> Unit = {
             VideoSurfaceView(
@@ -124,10 +116,8 @@ fun MainScreen(
         val scrubPositionMs by viewModel.videoScrubPositionMs.collectAsState()
         val scrubbing = scrubPositionMs != null
         var overlayVisible by remember { mutableStateOf(false) }
-        LaunchedEffect(overlayTick, playing, scrubbing, videoPlaybackActive) {
-            if (!videoPlaybackActive) {
-                overlayVisible = true
-            } else if (overlayTick == 0L) {
+        LaunchedEffect(overlayTick, playing, scrubbing) {
+            if (overlayTick == 0L) {
                 overlayVisible = false
             } else {
                 overlayVisible = true
@@ -174,9 +164,11 @@ fun MainScreen(
         val unlockFocusRequester = remember { FocusRequester() }
         var isPlayPauseFocused by remember { mutableStateOf(false) }
         var isUnlockFocused by remember { mutableStateOf(false) }
-        LaunchedEffect(overlayVisible, controlsLocked, showSpeedSelector) {
+        val seekingOrZooming = seekGestureState.seekAmountMs != null ||
+            zoomState.isZooming || zoomState.showContentScaleIndicator
+        LaunchedEffect(overlayVisible, controlsLocked, showSpeedSelector, seekingOrZooming) {
             if (showSpeedSelector) return@LaunchedEffect
-            if (!overlayVisible) {
+            if (!overlayVisible || (seekingOrZooming && !controlsLocked)) {
                 runCatching { rootFocusRequester.requestFocus() }
                 return@LaunchedEffect
             }
@@ -246,11 +238,9 @@ fun MainScreen(
                 )
             }
             VideoPlayerGestures(
-                enabled = videoPlaybackActive,
+                enabled = true,
                 locked = controlsLocked,
                 onTap = {
-                    // a pending session pins the overlay; taps must not unpin it
-                    if (!videoPlaybackActive) return@VideoPlayerGestures
                     if (overlayVisible) overlayVisible = false else viewModel.showVideoOverlay()
                 },
                 tapGestureState = tapGestureState,
@@ -259,7 +249,7 @@ fun MainScreen(
                 zoomState = zoomState
             )
             androidx.compose.animation.AnimatedVisibility(
-                visible = overlayVisible && videoPlaybackActive && !controlsLocked,
+                visible = overlayVisible && !controlsLocked,
                 enter = androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.fadeOut()
             ) {
@@ -290,7 +280,7 @@ fun MainScreen(
                     modifier = Modifier.align(Alignment.Center)
                 )
                 else -> androidx.compose.animation.AnimatedVisibility(
-                    visible = overlayVisible && videoPlaybackActive && !controlsLocked,
+                    visible = overlayVisible && !controlsLocked,
                     enter = androidx.compose.animation.fadeIn(),
                     exit = androidx.compose.animation.fadeOut(),
                     modifier = Modifier.align(Alignment.Center)
@@ -386,7 +376,7 @@ fun MainScreen(
                         onSeek = { seekGestureState.onSeek(it) },
                         onSeekEnd = { seekGestureState.onSeekEnd() },
                         seekBarModifier = Modifier
-                            .focusProperties { up = playPauseFocusRequester }
+                            .focusProperties { if (!seekingOrZooming) up = playPauseFocusRequester }
                             .dpadAdjust(
                                 onLeft = {
                                     viewModel.seekVideoBy(-TapGestureState.SEEK_INCREMENT_MS)
@@ -420,6 +410,15 @@ fun MainScreen(
         return
     }
 
+    // A playback-info query may precede /play. Don't tear down the user's album or
+    // create a player surface and volume listener until a real video session starts.
+    if (videoSessionPending && !mirroringActive && !audioOnly && pin == null && !actions) {
+        DevicePanel("正在等待视频", viewModel::stopVideoPlayback) { first ->
+            Note("请在 iPhone 或 Mac 上开始播放。")
+            CastButton("取消等待", Icons.Rounded.Close, first, onClick = viewModel::stopVideoPlayback)
+        }
+    }
+
     val active = connections > 0 && activeSession != null
     BackHandler(active) { actions = true }
     when {
@@ -448,7 +447,6 @@ private fun FullscreenVideo(
 ) {
     val videoResolution by viewModel.videoResolution.collectAsState()
     val debugEnabled by viewModel.pref(Prefs.DEBUG_ENABLED).collectAsState()
-    val debugInfo by viewModel.debugInfo.collectAsState()
 
     Box(
         Modifier.fillMaxSize().background(Color.Black),
@@ -456,6 +454,13 @@ private fun FullscreenVideo(
     ) {
         video()
         if (debugEnabled) {
+            var debugInfo by remember(viewModel) { mutableStateOf(DebugInfo()) }
+            WhileVisible(viewModel) {
+                while (true) {
+                    debugInfo = viewModel.debugSnapshot()
+                    delay(1000)
+                }
+            }
             DebugOverlay(debugInfo, Modifier.align(Alignment.TopStart).padding(8.dp))
         }
         var showRes by remember { mutableStateOf(false) }

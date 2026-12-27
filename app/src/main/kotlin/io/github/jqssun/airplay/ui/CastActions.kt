@@ -123,7 +123,7 @@ internal fun CastActions(
     if (inspecting && liveReport != null) {
         DevicePanel("实时投屏报告", { inspecting = false }) { first ->
             var report by remember(session) { mutableStateOf(liveReport()) }
-            LaunchedEffect(session) {
+            WhileVisible(session) {
                 while (true) {
                     delay(2000)
                     report = liveReport()
@@ -136,7 +136,7 @@ internal fun CastActions(
     }
     DevicePanel("本次投屏", close) { first ->
         var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-        LaunchedEffect(session) {
+        WhileVisible(session) {
             while (true) {
                 delay(1000L)
                 now = SystemClock.elapsedRealtime()

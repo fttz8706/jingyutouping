@@ -1,6 +1,7 @@
 package io.github.jqssun.airplay
 
 import io.github.jqssun.airplay.library.*
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.HttpURLConnection
@@ -111,6 +112,45 @@ class MovieFeaturesTest {
             server.publish("two", "{}")
             assertNull(server.take("two"))
             assertEquals(409, pick().first)
+        } finally { server.stop() }
+    }
+
+    @Test fun remoteWakesWaitersOnlyOnPairingCommandsResumeOrExit() = runBlocking {
+        var now = 100L
+        val server = MovieRemote("127.0.0.1", "test") { now }
+        server.start(3000, true)
+        try {
+            val base = server.address.substringBefore("#")
+            server.publish("one", "{}")
+            val initial = server.revision
+            assertFalse(server.hasReader())
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { server.awaitChange(initial) }
+            assertFalse(pending.isCompleted)
+            val auth = "X-Session" to request(base+"pair","X-Ticket" to server.address.substringAfter('#')).second
+            withTimeout(5000) { pending.await() }
+            assertTrue(server.hasReader())
+            val paired = server.revision
+            assertEquals(200, request(base+"state", auth).first)
+            assertEquals(paired, server.revision)
+            now += 4500
+            assertFalse(server.hasReader())
+            assertEquals(200, request(base+"state", auth).first)
+            assertTrue(server.hasReader())
+            assertNotEquals(paired, server.revision)
+            val beforeAction = server.revision
+            fun send(action: String) = request(base+"action", auth, "X-Episode" to "one", "X-Command" to action).first
+            assertEquals(400, send("bad"))
+            assertEquals(beforeAction, server.revision)
+            assertEquals(200, send("pause"))
+            // The HTTP command arrived between the consumer's read and its call to awaitChange.
+            withTimeout(5000) { server.awaitChange(beforeAction) }
+            assertEquals("pause", server.take("one"))
+            val waiting = List(2) {
+                async(start = CoroutineStart.UNDISPATCHED) { server.awaitChange(server.revision) }
+            }
+            assertEquals(200, request(base+"quit", auth).first)
+            withTimeout(5000) { waiting.awaitAll() }
+            assertTrue(server.expired())
         } finally { server.stop() }
     }
 

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="home.jingyu.cast.mirrortest">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37" />
+    <application android:label="镜屿镜像测试" android:allowBackup="false" />
+    <instrumentation android:name=".MirrorProbe" android:targetPackage="home.jingyu.cast.mirrortest" />
+</manifest>

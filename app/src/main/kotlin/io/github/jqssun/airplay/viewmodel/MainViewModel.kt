@@ -2,6 +2,7 @@ package io.github.jqssun.airplay.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
@@ -14,19 +15,20 @@ import io.github.jqssun.airplay.audio.MusicSleep
 import io.github.jqssun.airplay.discovery.Discovery
 import io.github.jqssun.airplay.renderer.MirrorReport
 import io.github.jqssun.airplay.get
-import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.CastSession
 import io.github.jqssun.airplay.service.CastReport
 import io.github.jqssun.airplay.service.PairingPrompt
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -76,19 +78,14 @@ data class DebugInfo(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
-    private var service: AirPlayService? = null
+    private val receiver = MutableStateFlow<AirPlayService?>(null)
+    private val service get() = receiver.value
     val dacpPlayer: Player? get() = service?.dacpPlayer
 
     fun audioScanBegin(forward: Boolean) {
         service?.dacpController?.let { if (forward) it.beginFastForward() else it.beginRewind() }
     }
     fun audioScanEnd() { service?.dacpController?.playResume() }
-
-    private val _clientVolume = MutableStateFlow(1f)
-    val clientVolume: StateFlow<Float> = _clientVolume.asStateFlow()
-    private val _clientVolumeAdjustable = MutableStateFlow(false)
-    val clientVolumeAdjustable: StateFlow<Boolean> = _clientVolumeAdjustable.asStateFlow()
-    fun setClientVolume(frac: Float) { service?.setClientVolume(frac) }
 
     private val _serverState = MutableStateFlow(ServerState.STOPPED)
     val serverState: StateFlow<ServerState> = _serverState.asStateFlow()
@@ -109,17 +106,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _videoResolution = MutableStateFlow("")
     val videoResolution: StateFlow<String> = _videoResolution.asStateFlow()
 
-    private val _prefStates = mutableMapOf<Pref<*>, StateFlow<*>>()
+    // SharedPreferences delivers changes on the main thread. A single listener also handles clear().
+    private val _prefStates = mutableMapOf<Pref<*>, MutableStateFlow<*>>()
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null) _prefStates.keys.forEach { refresh(it) }
+        else Prefs.all[key]?.let { refresh(it) }
+    }
+    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> refresh(p: Pref<T>) {
+        (_prefStates[p] as? MutableStateFlow<T>)?.value = prefs[p]
+    }
+
+    override fun onCleared() {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        receiver.value = null
+        super.onCleared()
+    }
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> pref(p: Pref<T>): StateFlow<T> = _prefStates.getOrPut(p) {
-        prefs.observe { this[p] }.stateIn(viewModelScope, SharingStarted.Eagerly, prefs[p])
+        MutableStateFlow(prefs[p])
     } as StateFlow<T>
 
     fun <T : Any> set(p: Pref<T>, v: T) { p.write(prefs, v) }
 
-    private val _debugInfo = MutableStateFlow(DebugInfo())
-    val debugInfo: StateFlow<DebugInfo> = _debugInfo.asStateFlow()
+    internal fun debugSnapshot() = service?.collectDebugInfo() ?: DebugInfo()
 
     private val _localNetwork = MutableStateFlow(LocalNetworkAccess.GRANTED)
     val localNetwork: StateFlow<LocalNetworkAccess> = _localNetwork.asStateFlow()
@@ -186,6 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _videoScrubPositionMs = MutableStateFlow<Long?>(null)
     val videoScrubPositionMs: StateFlow<Long?> = _videoScrubPositionMs.asStateFlow()
     private var _scrubJob: Job? = null
+    private var actionSync: Job? = null
     private var _lastVideoPlaySeq = 0L
 
     private val _mirroringActive = MutableStateFlow(false)
@@ -225,12 +239,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // service binding
     fun bindService(svc: AirPlayService) {
-        service = svc
+        if (service !== svc) resetTransport()
+        receiver.value = svc
         updateFromService()
     }
 
+    // Owned by the visible Activity. Restarting, replacing or losing the service cancels
+    // subscriptions and expiry timers together. Coalesce related native callbacks into a snapshot.
+    internal suspend fun observeReceiver() {
+        receiver.collectLatest { svc ->
+            if (svc == null) return@collectLatest
+            coroutineScope {
+                launch {
+                    svc.videoPollUntil.collectLatest poll@{ until ->
+                        if (service !== svc) return@poll
+                        _videoSessionPending.value = svc.videoSessionPending()
+                        val remaining = until - SystemClock.elapsedRealtime()
+                        if (remaining > 0) {
+                            delay(remaining)
+                            if (service === svc) _videoSessionPending.value = svc.videoSessionPending()
+                        }
+                    }
+                }
+                launch {
+                    svc.videoPlaybackInfo.collect {
+                        if (service === svc && svc.videoPlaybackActive.value) updateVideo(svc)
+                    }
+                }
+                merge<Any?>(
+                    svc.serverState, svc.discovery, svc.startupIssue, svc.mirrorReports,
+                    svc.diagnostics.reports, svc.connectionCount, svc.casting, svc.prompt,
+                    svc.waitingForNext, svc.videoAspect, svc.videoResolution, svc.audioOnly,
+                    svc.musicSleep, svc.mirroringActive, svc.trackInfo, svc.videoPlaySeq,
+                    svc.videoPlaybackActive, svc.videoPlaybackAspect, svc.videoPlaybackSize, svc.videoTitle
+                ).conflate().collect {
+                    if (service === svc) updateFromService()
+                }
+            }
+        }
+    }
+
     fun unbindService() {
-        service = null
+        receiver.value = null
+        resetTransport()
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
         _discovery.value = Discovery()
@@ -247,6 +298,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _musicSleep.value = null
         _mirrorReport.value = MirrorReport()
         _recentReports.value = emptyList()
+    }
+
+    private fun resetTransport() {
+        _scrubJob?.cancel()
+        actionSync?.cancel()
+        _videoScrubPositionMs.value = null
+        _videoActionAt = 0L
+        _videoParamsActionAt = 0L
+        _videoPlaying.value = true
+        _videoSpeed.value = 1f
+        _videoSkipSilence.value = false
+        _videoOverlayTick.value = 0
+        _videoPositionMs.value = 0
+        _videoDurationMs.value = 0
+        _videoBuffering.value = false
+        _videoPlaybackAspect.value = 16f / 9f
+        _videoPlaybackSize.value = null
+        _videoTitle.value = ""
+        _retry.value = 0
+    }
+
+    // A paused player can remain silent after a local action. Reconcile even without a new frame.
+    private fun syncAfterAction() {
+        val owner = service ?: return
+        val seq = owner.videoPlaySeq.value
+        actionSync?.cancel()
+        actionSync = viewModelScope.launch {
+            delay(VIDEO_ACTION_SYNC_HOLD_MS)
+            if (service === owner && seq == owner.videoPlaySeq.value) updateVideo(owner)
+        }
     }
 
     fun startServer() {
@@ -283,6 +364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _videoPlaying.value = playing
         _videoActionAt = SystemClock.elapsedRealtime()
         service?.setVideoPlaying(playing)
+        syncAfterAction()
         if (showOverlay) showVideoOverlay()
     }
 
@@ -331,12 +413,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _videoSpeed.value = value
         _videoParamsActionAt = SystemClock.elapsedRealtime()
         service?.setVideoSpeed(value)
+        syncAfterAction()
     }
 
     fun setVideoSkipSilence(enabled: Boolean) {
         _videoSkipSilence.value = enabled
         _videoParamsActionAt = SystemClock.elapsedRealtime()
         service?.setVideoSkipSilence(enabled)
+        syncAfterAction()
     }
 
     fun seekVideoBy(deltaMs: Long) {
@@ -373,52 +457,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _videoResolution.value = it.videoResolution.value
             _audioOnly.value = it.audioOnly.value
             _musicSleep.value = it.musicSleep.value
-            val videoActive = it.videoPlaybackActive.value
-            val playSeq = it.videoPlaySeq.value
-            if (playSeq != _lastVideoPlaySeq) {
-                // fresh /play (incl. back-to-back): drop stale overlay and scrub state
-                _lastVideoPlaySeq = playSeq
-                _videoPlaying.value = true
-                _videoActionAt = 0
-                _videoOverlayTick.value = 0
-                _videoSpeed.value = 1f
-                _videoSkipSilence.value = false
-                _scrubJob?.cancel()
-                _videoScrubPositionMs.value = null
-            }
-            _videoPlaybackActive.value = videoActive
             _videoSessionPending.value = it.videoSessionPending()
-            if (videoActive) {
-                val info = it.videoPlaybackInfo.value
-                _videoPositionMs.value = info.positionMs
-                _videoDurationMs.value = info.durationMs
-                if (SystemClock.elapsedRealtime() - _videoParamsActionAt > VIDEO_ACTION_SYNC_HOLD_MS) {
-                    _videoSpeed.value = info.speed
-                    _videoSkipSilence.value = info.skipSilence
-                }
-                _videoBuffering.value = info.buffering
-                _retry.value = info.retry
-                _videoPlaybackAspect.value = it.videoPlaybackAspect.value
-                _videoPlaybackSize.value = it.videoPlaybackSize.value
-                // stream metadata first, dmap second; senders rarely provide either for video
-                _videoTitle.value = it.videoTitle.value.ifEmpty { it.trackInfo.value.title }
-                // stale snapshots must not overwrite a just-made optimistic action
-                if (SystemClock.elapsedRealtime() - _videoActionAt > VIDEO_ACTION_SYNC_HOLD_MS) {
-                    _videoPlaying.value = info.playing
-                }
-            } else {
-                _videoPositionMs.value = 0
-                _videoDurationMs.value = 0
-                _videoBuffering.value = false
-                _retry.value = 0
-            }
             _mirroringActive.value = it.mirroringActive.value
             _trackInfo.value = it.trackInfo.value
-            _clientVolume.value = it.clientVolume()
-            _clientVolumeAdjustable.value = it.dacpController?.ready == true
-            if (pref(Prefs.DEBUG_ENABLED).value) {
-                _debugInfo.value = it.collectDebugInfo()
-            }
+            updateVideo(it)
+        }
+    }
+
+    private fun updateVideo(svc: AirPlayService) {
+        val active = svc.videoPlaybackActive.value
+        val sequence = svc.videoPlaySeq.value
+        if (sequence != _lastVideoPlaySeq || !active && _videoPlaybackActive.value) {
+            _lastVideoPlaySeq = sequence
+            resetTransport()
+        }
+        _videoPlaybackActive.value = active
+        if (!active) return
+        val info = svc.videoPlaybackInfo.value
+        val now = SystemClock.elapsedRealtime()
+        _videoPositionMs.value = info.positionMs
+        _videoDurationMs.value = info.durationMs
+        if (_videoParamsActionAt == 0L || now - _videoParamsActionAt >= VIDEO_ACTION_SYNC_HOLD_MS) {
+            _videoSpeed.value = info.speed
+            _videoSkipSilence.value = info.skipSilence
+        }
+        _videoBuffering.value = info.buffering
+        _retry.value = info.retry
+        _videoPlaybackAspect.value = svc.videoPlaybackAspect.value
+        _videoPlaybackSize.value = svc.videoPlaybackSize.value
+        _videoTitle.value = svc.videoTitle.value.ifEmpty { svc.trackInfo.value.title }
+        if (_videoActionAt == 0L || now - _videoActionAt >= VIDEO_ACTION_SYNC_HOLD_MS) {
+            _videoPlaying.value = info.playing
         }
     }
 

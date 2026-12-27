@@ -27,7 +27,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
-import androidx.media3.exoplayer.DefaultLoadControl
+import io.github.jqssun.airplay.renderer.tvPlayer
+import io.github.jqssun.airplay.renderer.tvPositionMs
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -160,16 +161,23 @@ internal fun LibraryMovie(
         if (server == null) return@LaunchedEffect
         val episode = UUID.randomUUID().toString()
         try {
-            var nextReport = 0L
+            var first = true
             while (isActive && !server.expired()) {
-                val action = server.take(episode)
-                if (action != null) {
+                val revision = server.revision
+                if (!first && !server.hasReader()) {
+                    server.awaitChange(revision)
+                    continue
+                }
+                first = false
+                // Drain at most one queue. A later command changes revision and wakes us again.
+                for (i in 0 until MovieRemote.COMMAND_LIMIT) {
+                    val action = server.take(episode) ?: break
                     when (action) {
                         "next" -> if (hasNext) { done(false, true); return@LaunchedEffect }
                         "play" -> p.play()
                         "pause" -> p.pause()
-                        "back" -> p.seekTo((p.currentPosition - 15000).coerceAtLeast(0))
-                        "forward" -> if (p.duration > 0) p.seekTo(minOf(p.duration, p.currentPosition + 15000))
+                        "back" -> p.seekTo(p.tvPositionMs(offsetMs = -15_000))
+                        "forward" -> if (p.duration > 0) p.seekTo(p.tvPositionMs(offsetMs = 15_000))
                         "subtitle" -> onSubtitle()
                         "audio" -> onAudio()
                         else -> if (action.startsWith("seek:") && p.duration > 0) {
@@ -182,19 +190,16 @@ internal fun LibraryMovie(
                             }
                         }
                     }
-                    nextReport = 0
                 }
-                val now = SystemClock.elapsedRealtime()
-                if (now >= nextReport) {
-                    server.publish(episode, JSONObject().put("episode", episode).put("title", item.name)
-                        .put("duration", p.duration.coerceAtLeast(0)).put("position", p.currentPosition)
-                        .put("playing", p.playWhenReady).put("buffering", buffering).put("next", hasNext)
-                        .put("reconnecting", recovery.pending)
-                        .put("queueSize", choices?.size ?: 0).put("queueIndex", choices?.current ?: -1)
-                        .put("audio", audioName).put("subtitle", captionName).toString(), choices)
-                    nextReport = now + 400
-                }
-                delay(100)
+                val length = p.duration.coerceAtLeast(0)
+                server.publish(episode, JSONObject().put("episode", episode).put("title", item.name)
+                    .put("duration", length).put("position", p.tvPositionMs(length))
+                    .put("playing", p.playWhenReady && p.playbackState != Player.STATE_ENDED)
+                    .put("buffering", buffering).put("next", hasNext)
+                    .put("reconnecting", recovery.pending)
+                    .put("queueSize", choices?.size ?: 0).put("queueIndex", choices?.current ?: -1)
+                    .put("audio", audioName).put("subtitle", captionName).toString(), choices)
+                server.awaitChange(revision, if (server.hasReader()) 400L else Long.MAX_VALUE)
             }
         } finally { server.unbind(episode) }
     }
@@ -211,6 +216,13 @@ internal fun LibraryMovie(
             }
         }
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                // Transport controls and scrubs update immediately, including during a pause.
+                paused = !player.playWhenReady
+                duration = player.duration.coerceAtLeast(0)
+                current = player.tvPositionMs(duration)
+                if (paused || buffering) visible = true
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 recovery.playing(SystemClock.elapsedRealtime(), isPlaying)
             }
@@ -231,7 +243,7 @@ internal fun LibraryMovie(
             override fun onPlayerError(error: PlaybackException) {
                 player?.let { p ->
                     // Keep an exact in-session retry point even in the first and final seconds.
-                    if (ready) start = p.currentPosition.coerceAtLeast(0)
+                    if (ready) start = p.tvPositionMs()
                     resumePlaying = p.playWhenReady
                 }
                 failure = generateSequence<Throwable>(error) { it.cause }.take(8)
@@ -249,16 +261,7 @@ internal fun LibraryMovie(
             val media = MediaItem.fromUri("jingyu://library/video.${item.extension}")
             val source = ProgressiveMediaSource.Factory(factory).setLoadErrorHandlingPolicy(policy)
                 .createMediaSource(media)
-            // Keep the compressed queue small on TVs sharing limited memory with the decoder.
-            val megabyte = 1024 * 1024
-            val target = (Runtime.getRuntime().maxMemory() / 8)
-                .coerceIn(8L * megabyte, 32L * megabyte).toInt()
-            val bufferingPolicy = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(10_000, 30_000, 1_500, 3_000)
-                .setTargetBufferBytes(target)
-                .setPrioritizeTimeOverSizeThresholds(false)
-                .build()
-            val p = ExoPlayer.Builder(context).setLoadControl(bufferingPolicy).build()
+            val p = tvPlayer(context)
             instance = p
             player = p
             p.addListener(listener)
@@ -275,7 +278,10 @@ internal fun LibraryMovie(
             instance?.let { p ->
                 p.removeListener(listener)
                 p.removeAnalyticsListener(analytics)
-                if (!ended && ready) store.record(id, p.currentPosition, p.duration)
+                if (!ended && ready) {
+                    val length = p.duration
+                    store.record(id, p.tvPositionMs(length), length)
+                }
                 p.release()
             }
             player = null
@@ -286,8 +292,8 @@ internal fun LibraryMovie(
         var savedAt = SystemClock.elapsedRealtime()
         var reportedAt = 0L
         while (true) {
-            current = p.currentPosition
             duration = p.duration.coerceAtLeast(0)
+            current = p.tvPositionMs(duration)
             paused = !p.playWhenReady
             val now = SystemClock.elapsedRealtime()
             retry = recovery.pending
@@ -302,7 +308,13 @@ internal fun LibraryMovie(
                 store.record(id, current, duration)
                 savedAt = now
             }
-            delay(if (captions != null && !paused) 100 else 300)
+            delay(when {
+                buffering -> 300L
+                paused -> 1_000L
+                captions != null && mode != CaptionMode.OFF && mode != CaptionMode.EMBEDDED -> 100L
+                visible || menu -> 300L
+                else -> 750L
+            })
         }
     }
     LaunchedEffect(menu, player) {
@@ -320,9 +332,9 @@ internal fun LibraryMovie(
         lastInput = SystemClock.elapsedRealtime()
         visible = true
         when (e.nativeKeyEvent.keyCode) {
-            Remote.KEYCODE_DPAD_LEFT, Remote.KEYCODE_MEDIA_REWIND -> p.seekTo((p.currentPosition - 15_000).coerceAtLeast(0))
+            Remote.KEYCODE_DPAD_LEFT, Remote.KEYCODE_MEDIA_REWIND -> p.seekTo(p.tvPositionMs(offsetMs = -15_000))
             Remote.KEYCODE_DPAD_RIGHT, Remote.KEYCODE_MEDIA_FAST_FORWARD -> {
-                if (duration > 0) p.seekTo(minOf(p.currentPosition + 15_000, duration))
+                if (duration > 0) p.seekTo(p.tvPositionMs(duration, offsetMs = 15_000))
             }
             Remote.KEYCODE_ENTER, Remote.KEYCODE_DPAD_CENTER, Remote.KEYCODE_SPACE,
             Remote.KEYCODE_MEDIA_PLAY_PAUSE -> if (e.nativeKeyEvent.repeatCount == 0) {

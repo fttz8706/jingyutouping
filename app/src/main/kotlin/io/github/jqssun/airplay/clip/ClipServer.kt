@@ -56,12 +56,20 @@ class ClipServer(
         current.value = ClipState()
     }
 
+    // Pairing and accepted uploads can only extend the deadline. A waiting UI can sleep
+    // until the previous deadline, then re-check it without polling every second.
     @Synchronized
-    fun expired(): Boolean {
+    internal fun remainingMs(): Long {
+        if (closed) return 0
         val state = current.value
-        if (state.ready == null && now() - last >= if (state.paired) IDLE_MS else PAIR_MS) revoke()
-        return closed
+        if (state.ready != null) return Long.MAX_VALUE
+        val limit = if (state.paired) IDLE_MS else PAIR_MS
+        val left = limit - (now() - last)
+        if (left <= 0) revoke()
+        return left.coerceAtLeast(0L)
     }
+
+    fun expired() = remainingMs() == 0L
 
     private fun reply(status: Status, body: String = "", type: String = "text/plain") =
         newFixedLengthResponse(status, "$type; charset=utf-8", body).apply {

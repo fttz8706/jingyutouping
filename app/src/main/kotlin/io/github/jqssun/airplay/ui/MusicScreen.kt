@@ -34,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -210,7 +211,7 @@ private fun countdown(timer: MusicSleep): String = key(timer) {
     var seconds by remember {
         mutableLongStateOf((timer.remainingMs(SystemClock.elapsedRealtime()) + 999) / 1000)
     }
-    LaunchedEffect(timer) {
+    WhileVisible(timer) {
         while (true) {
             val ms = timer.remainingMs(SystemClock.elapsedRealtime())
             seconds = (ms + 999) / 1000
@@ -260,8 +261,8 @@ private fun MusicSettings(
 private fun NightCover(track: TrackInfo, timer: MusicSleep?, wake: () -> Unit) {
     val focus = remember { FocusRequester() }
     var offset by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        focus.requestFocusUntilLanded()
+    LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
+    WhileVisible(Unit) {
         while (true) {
             delay(60_000L)
             offset = (offset + 1) % 4
@@ -269,8 +270,10 @@ private fun NightCover(track: TrackInfo, timer: MusicSleep?, wake: () -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).clickable(onClick = wake),
         contentAlignment = Alignment.Center) {
-        Row(Modifier.width(410.dp).offset(x = (if (offset < 2) -32 else 32).dp,
-            y = (if (offset % 2 == 0) -22 else 22).dp),
+        Row(Modifier.width(410.dp).offset {
+            IntOffset((if (offset < 2) -32 else 32).dp.roundToPx(),
+                (if (offset % 2 == 0) -22 else 22).dp.roundToPx())
+        },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Box {
                 AlbumArt(track, Modifier.size(86.dp).clip(RoundedCornerShape(10.dp)))

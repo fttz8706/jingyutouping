@@ -7,11 +7,13 @@ import android.media.MediaFormat
 import android.util.Log
 import android.os.SystemClock
 import android.view.Surface
-import io.github.jqssun.airplay.renderer.DecoderSelector.Companion.videoCaps
 
 class VideoRenderer(ctx: Context) {
 
     private val lock = Object()
+    // Surface callbacks run on the TV UI thread. They must not queue behind a vendor codec
+    // waiting for input or behind initialization of its rendering context.
+    private val displayLock = Any()
     private var pipeline = VideoPipeline()
     val selector = DecoderSelector(ctx)
     private var avcDecoder: MediaCodecInfo? = null
@@ -70,32 +72,43 @@ class VideoRenderer(ctx: Context) {
     }
 
     // doesn't restart codec; decoder renders into pipeline's own persistent surface
-    fun setSurface(surface: Surface) = synchronized(lock) {
+    fun setSurface(surface: Surface) = synchronized(displayLock) {
         if (hidden) return@synchronized
         displaySurface = surface
         pipeline.setDisplaySurface(outputSurface)
     }
 
     // Keep draining the decoder but detach the display, including during PiP and surface recreation.
-    fun hideMirror(enabled: Boolean) = synchronized(lock) {
+    fun hideMirror(enabled: Boolean) = synchronized(displayLock) {
         hidden = enabled
         if (enabled) displaySurface = null
         pipeline.setDisplaySurface(outputSurface)
     }
 
-    fun clearSurface(surface: Surface) = synchronized(lock) {
+    fun clearSurface(surface: Surface) = synchronized(displayLock) {
         if (displaySurface !== surface) return@synchronized
         displaySurface = null
         pipeline.setDisplaySurface(null)
     }
 
-    fun selectDecoders(w: Int, h: Int, fps: Int, h265: Boolean?): Boolean = synchronized(lock) {
+    // Called under the codec lock. Publish a new target under the short display lock first,
+    // then let the old GL thread finish without blocking window changes.
+    private fun replacePipeline() {
+        val retired = synchronized(displayLock) {
+            val old = pipeline
+            pipeline = VideoPipeline().also { it.setDisplaySurface(outputSurface) }
+            old
+        }
+        retired.release()
+    }
+
+    private var maxSize = 1920 to 1080
+    internal fun selectDecoders(selection: DecoderSelector.Selection): Boolean = synchronized(lock) {
+        val (w, h, fps, h265) = selection.request
         compatibility = h265 == false && w <= 1280 && h <= 720 && fps <= 30
-        avcDecoder = runCatching { selector.avc() }.getOrNull()
-            ?: runCatching { selector.software(DecoderSelector.AVC, w, h) }.getOrNull()
-        hevcDecoder = if (h265 != false) runCatching {
-            selector.hevc(avcDecoder, w, h, fps, force = h265 == true)
-        }.getOrNull() else null
+        avcDecoder = selection.avc
+        hevcDecoder = selection.hevc
+        maxSize = selection.maxSize
         decoderSummary = when {
             avcDecoder == null -> "未找到 H.264 解码器"
             compatibility -> "H.264 · 兼容模式"
@@ -107,14 +120,7 @@ class VideoRenderer(ctx: Context) {
         hevcDecoder != null
     }
 
-    // unknown limits default to 1080p
-    fun maxResolution(): Pair<Int, Int> =
-        listOfNotNull(avcDecoder?.let { it to DecoderSelector.AVC }, hevcDecoder?.let { it to DecoderSelector.HEVC })
-            .map { (info, mime) ->
-                runCatching { info.videoCaps(mime).let { it.supportedWidths.upper to it.supportedHeights.upper } }
-                    .getOrDefault(1920 to 1080)
-            }
-            .reduceOrNull { (w1, h1), (w2, h2) -> minOf(w1, w2) to minOf(h1, h2) } ?: (1920 to 1080)
+    fun maxResolution(): Pair<Int, Int> = maxSize
 
     fun startSession() = synchronized(lock) {
         sessionNumber++
@@ -127,8 +133,7 @@ class VideoRenderer(ctx: Context) {
     fun stopSession() = synchronized(lock) {
         stopCodec()
         // Do not paint the previous sender's final frame on a subsequent connection.
-        pipeline.release()
-        pipeline = VideoPipeline().also { it.setDisplaySurface(outputSurface) }
+        replacePipeline()
     }
 
     private fun _resetStats() {
@@ -174,7 +179,7 @@ class VideoRenderer(ctx: Context) {
 
             if (pipeline.failed) {
                 stopCodec()
-                pipeline = VideoPipeline().also { it.setDisplaySurface(outputSurface) }
+                replacePipeline()
             }
             if (codec == null || isH265 != currentH265) {
                 // a stale reference frame decodes to corruption, so wait for a keyframe to (re)start
@@ -221,28 +226,24 @@ class VideoRenderer(ctx: Context) {
     }
 
     private fun _isKeyframe(data: ByteArray, isH265: Boolean): Boolean {
-        if (data.size < 5) return false
-        var i = 0
-        while (i <= data.size - 5) {
-            if (data[i] == 0.toByte() && data[i + 1] == 0.toByte() &&
-                data[i + 2] == 0.toByte() && data[i + 3] == 1.toByte()) {
-                val key = if (isH265) {
-                    val type = (data[i + 4].toInt() shr 1) and 0x3F
-                    type == 19 || type == 20 || type == 21 || type == 32 || type == 33
-                } else {
-                    val type = data[i + 4].toInt() and 0x1F
-                    type == 5 || type == 7
-                }
-                if (key) return true
+        // Annex B permits both three- and four-byte start codes.
+        for (i in 2 until data.lastIndex) {
+            if (data[i] != 1.toByte() || data[i - 1] != 0.toByte() || data[i - 2] != 0.toByte()) continue
+            val header = data[i + 1].toInt()
+            if (isH265) {
+                val type = (header shr 1) and 0x3F
+                if (type in 16..21 || type == 32 || type == 33) return true
+            } else {
+                val type = header and 0x1F
+                if (type == 5 || type == 7) return true
             }
-            i++
         }
         return false
     }
 
     private fun startCodec(h265: Boolean) {
-        pipeline.start()
         pipeline.setVideoSize(videoWidth, videoHeight)
+        pipeline.start()
         val s = pipeline.inputSurface ?: error("No GL input surface")
         currentH265 = h265
         val mime = if (h265) DecoderSelector.HEVC else DecoderSelector.AVC
@@ -253,7 +254,8 @@ class VideoRenderer(ctx: Context) {
             _startWithLadder(info, mime, s, h265)
         } catch (e: Exception) {
             // strict hw decoders reject configs beyond their real limits
-            val sw = selector.software(mime, videoWidth, videoHeight) ?: throw e
+            val sw = selector.software(mime, videoWidth, videoHeight)
+                ?.takeUnless { it.name == info.name } ?: throw e
             Log.w(TAG, "Hardware decoder failed, trying software fallback", e)
             _startWithLadder(sw, mime, s, h265)
         }
@@ -265,12 +267,19 @@ class VideoRenderer(ctx: Context) {
         while (true) {
             val format = _format(mime, info)
             val more = !compatibility && selector.lowLatencyOptions(format, info, mime, tryNum)
+            // Failure to create the decoder cannot be fixed by changing format options.
+            val instance = MediaCodec.createByCodecName(info.name)
             try {
-                _startDecoder(MediaCodec.createByCodecName(info.name), format, s, h265)
+                _startDecoder(instance, format, s, h265)
                 return
             } catch (e: Exception) {
-                if (!more) throw e
-                Log.w(TAG, "configure try $tryNum failed: $format", e)
+                if (!more) {
+                    // Older vendor implementations can also reject adaptive/colour metadata.
+                    val basic = MediaFormat.createVideoFormat(mime, videoWidth, videoHeight)
+                    _startDecoder(MediaCodec.createByCodecName(info.name), basic, s, h265)
+                    return
+                }
+                Log.w(TAG, "Decoder rejected option set $tryNum: ${e.javaClass.simpleName}")
                 tryNum++
             }
         }
@@ -328,11 +337,21 @@ class VideoRenderer(ctx: Context) {
         codec = null
     }
 
+    // Legacy codecs may interleave multiple format and buffer notices with actual frames.
+    // Keep the probe bounded even when a driver only returns status codes.
+    @Suppress("DEPRECATION")
+    private fun nextOutput(c: MediaCodec): Int {
+        repeat(4) {
+            val result = c.dequeueOutputBuffer(outputInfo, 0)
+            if (result != MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && result != MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED)
+                return result
+        }
+        return MediaCodec.INFO_TRY_AGAIN_LATER
+    }
+
     private fun drainOutput() {
         val c = codec ?: return
-        var idx = c.dequeueOutputBuffer(outputInfo, 0)
-        // A format change may precede the only frame of a static slide.
-        if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) idx = c.dequeueOutputBuffer(outputInfo, 0)
+        var idx = nextOutput(c)
         var budget = 12
         while (idx >= 0) {
             outputFrames++
@@ -345,7 +364,7 @@ class VideoRenderer(ctx: Context) {
             // Skip only decoded output, only when a replacement is already available.
             // The last frame must still reach the display if the sender goes quiet.
             val checkNext = protect && pacing.late && budget > 1
-            val next = if (checkNext) c.dequeueOutputBuffer(outputInfo, 0) else -1
+            val next = if (checkNext) nextOutput(c) else -1
             if (next >= 0) {
                 c.releaseOutputBuffer(idx, false)
                 caughtUp++
@@ -355,7 +374,7 @@ class VideoRenderer(ctx: Context) {
                 c.releaseOutputBuffer(idx, true)
             }
             if (--budget == 0) return
-            idx = if (checkNext) next else c.dequeueOutputBuffer(outputInfo, 0)
+            idx = if (checkNext) next else nextOutput(c)
         }
     }
 

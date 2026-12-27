@@ -2,6 +2,8 @@
 package io.github.jqssun.airplay.service
 
 import io.github.jqssun.airplay.renderer.Failure
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class CastEnd(val label: String) {
     FINISHED("播放完成"), STOPPED("已停止"), DISCONNECTED("连接结束"), REPLACED("切换内容"),
@@ -92,7 +94,11 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
 
     private var active: Running? = null
     private var sequence = 0L
-    private var history = emptyList<CastReport>()
+    private val records = MutableStateFlow(emptyList<CastReport>())
+    val reports = records.asStateFlow()
+    private var history: List<CastReport>
+        get() = records.value
+        set(value) { records.value = value }
     private var online: Boolean? = null
     private var lastMirrorConnection = -1L
     private var lastMirrorEnd = 0L

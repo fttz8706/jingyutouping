@@ -31,45 +31,64 @@ class DacpPlayer(
     // must be called on the constructor looper
     fun refresh() = invalidateState()
 
+    private val commands = Player.Commands.Builder()
+        .addAll(
+            Player.COMMAND_PLAY_PAUSE,
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_GET_TIMELINE,
+            Player.COMMAND_GET_METADATA,
+        ).build()
+    private var lastTrack: TrackInfo? = null
+    private var lastCover: ByteArray? = null
+    private var metadata = MediaMetadata.EMPTY
+    private var lastDuration = -1L
+    private var playlist = emptyList<MediaItemData>()
+
+    // Progress and pause callbacks have no effect on artwork. Building MediaMetadata copies
+    // its byte array, so only do it when a new immutable track or cover actually arrives.
+    private fun items(s: Snapshot): List<MediaItemData> {
+        val changed = lastTrack !== s.track || lastCover !== s.artworkData
+        if (changed) {
+            lastTrack = s.track
+            lastCover = s.artworkData
+            metadata = MediaMetadata.Builder()
+                .setTitle(s.track.title)
+                .setArtist(s.track.artist)
+                .setAlbumTitle(s.track.album)
+                .apply { s.artworkData?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
+                .build()
+        }
+        if (changed || lastDuration != s.durationMs) {
+            lastDuration = s.durationMs
+            playlist = listOf(
+                MediaItemData.Builder(UID_PREVIOUS).build(),
+                MediaItemData.Builder(UID_CURRENT)
+                    .setMediaMetadata(metadata)
+                    .setDurationUs(if (s.durationMs > 0) s.durationMs * 1000 else C.TIME_UNSET)
+                    .setIsSeekable(false)
+                    .build(),
+                MediaItemData.Builder(UID_NEXT).build(),
+            )
+        }
+        return playlist
+    }
+
     override fun getState(): State {
         val s = snapshot()
         if (!s.active) {
+            lastTrack = null
+            lastCover = null
+            playlist = emptyList()
+            metadata = MediaMetadata.EMPTY
             return State.Builder().setAvailableCommands(Player.Commands.EMPTY).build()
         }
-        val metadata = MediaMetadata.Builder()
-            .setTitle(s.track.title)
-            .setArtist(s.track.artist)
-            .setAlbumTitle(s.track.album)
-            .apply {
-                s.artworkData?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
-            }
-            .build()
         return State.Builder()
-            .setAvailableCommands(
-                Player.Commands.Builder()
-                    .addAll(
-                        Player.COMMAND_PLAY_PAUSE,
-                        Player.COMMAND_SEEK_TO_NEXT,
-                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_PREVIOUS,
-                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                        Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                        Player.COMMAND_GET_TIMELINE,
-                        Player.COMMAND_GET_METADATA,
-                    )
-                    .build()
-            )
-            .setPlaylist(
-                listOf(
-                    MediaItemData.Builder(UID_PREVIOUS).build(),
-                    MediaItemData.Builder(UID_CURRENT)
-                        .setMediaMetadata(metadata)
-                        .setDurationUs(if (s.durationMs > 0) s.durationMs * 1000 else C.TIME_UNSET)
-                        .setIsSeekable(false)
-                        .build(),
-                    MediaItemData.Builder(UID_NEXT).build(),
-                )
-            )
+            .setAvailableCommands(commands)
+            .setPlaylist(items(s))
             .setCurrentMediaItemIndex(1)
             .setPlaybackState(Player.STATE_READY)
             .setPlayWhenReady(s.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)

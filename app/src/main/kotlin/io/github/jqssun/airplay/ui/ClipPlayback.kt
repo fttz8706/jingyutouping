@@ -25,7 +25,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
+import io.github.jqssun.airplay.renderer.tvPlayer
+import io.github.jqssun.airplay.renderer.tvPositionMs
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
@@ -73,15 +74,14 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onEvents(player: Player, events: Player.Events) {
+                duration = player.duration.coerceAtLeast(0)
+                position = player.tvPositionMs(duration)
+            }
         }
         var owner: ExoPlayer? = null
         try {
-            val policy = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(3000, 12_000, 750, 1500)
-                .setTargetBufferBytes(12 * 1024 * 1024)
-                .setPrioritizeTimeOverSizeThresholds(false)
-                .build()
-            val p = ExoPlayer.Builder(context).setLoadControl(policy).build()
+            val p = tvPlayer(context, local = true)
             owner = p
             player = p
             p.addListener(listener)
@@ -98,11 +98,12 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
             player = null
         }
     }
-    LaunchedEffect(player) {
+    LaunchedEffect(player, hint, playing) {
         val p = player ?: return@LaunchedEffect
+        if (!hint || !playing) return@LaunchedEffect
         while (true) {
-            position = p.currentPosition.coerceAtLeast(0)
             duration = p.duration.coerceAtLeast(0)
+            position = p.tvPositionMs(duration)
             delay(500)
         }
     }
@@ -118,9 +119,9 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
             val p = player ?: return@onPreviewKeyEvent false
             when (key) {
                 Remote.KEYCODE_DPAD_LEFT, Remote.KEYCODE_MEDIA_REWIND ->
-                    p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0))
+                    p.seekTo(p.tvPositionMs(offsetMs = -10_000))
                 Remote.KEYCODE_DPAD_RIGHT, Remote.KEYCODE_MEDIA_FAST_FORWARD ->
-                    if (duration > 0) p.seekTo((p.currentPosition + 10_000).coerceAtMost(duration))
+                    if (duration > 0) p.seekTo(p.tvPositionMs(duration, offsetMs = 10_000))
                 Remote.KEYCODE_DPAD_CENTER, Remote.KEYCODE_ENTER, Remote.KEYCODE_MEDIA_PLAY_PAUSE,
                 Remote.KEYCODE_MEDIA_PLAY, Remote.KEYCODE_MEDIA_PAUSE -> if (event.nativeKeyEvent.repeatCount == 0) {
                     when {

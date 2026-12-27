@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.os.Binder
@@ -59,6 +60,8 @@ import io.github.jqssun.airplay.discovery.UsbMdnsAdvertiser
 import io.github.jqssun.airplay.renderer.AirPlayVideoPlayer
 import io.github.jqssun.airplay.renderer.videoPositionMs
 import io.github.jqssun.airplay.renderer.AudioRenderer
+import io.github.jqssun.airplay.renderer.DecoderSelector
+import io.github.jqssun.airplay.renderer.decodeTvImage
 import io.github.jqssun.airplay.renderer.VideoRenderer
 import io.github.jqssun.airplay.renderer.MirrorHealth
 import io.github.jqssun.airplay.renderer.MirrorLimit
@@ -71,11 +74,20 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -92,9 +104,9 @@ data class VideoPlaybackInfo(
 class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     private var nativeHandle = 0L
+    private var listening = false
     private var nsdManager: NsdServiceManager? = null
     private var usbAdvertiser: UsbMdnsAdvertiser? = null
-    private var wakeLock: PowerManager.WakeLock? = null
     private var foregroundStarted = false
     private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
 
@@ -152,13 +164,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     val videoTitle = _videoTitle.asStateFlow()
 
     // recent /playback-info polls with no playback = pending video; polls start ~1s before /play
-    @Volatile private var _lastVideoPollAt = 0L
+    private val _videoPollUntil = MutableStateFlow(0L)
+    internal val videoPollUntil = _videoPollUntil.asStateFlow()
     @Volatile private var _videoPollSuppressed = false
 
     fun videoSessionPending(): Boolean =
         !_videoPlaybackActive.value && !_audioOnly.value && !_mirroringActive.value &&
-            !_videoPollSuppressed && _lastVideoPollAt > 0 &&
-            SystemClock.elapsedRealtime() - _lastVideoPollAt < VIDEO_POLL_PENDING_TIMEOUT_MS
+            !_videoPollSuppressed && SystemClock.elapsedRealtime() < _videoPollUntil.value
 
     // set once mirroring reports a real size; stops with session
     private val _mirroringActive = MutableStateFlow(false)
@@ -191,6 +203,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         private set
     private val _mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var _coverArtBytes: ByteArray? = null
+    private class Artwork(val epoch: Any, val owner: CastSession?, val data: ByteArray)
+    private val pendingArt = MutableStateFlow<Artwork?>(null)
     private var mediaSession: MediaSessionCompat? = null
     private var mediaReceiver: BroadcastReceiver? = null
     private var volumeReceiver: BroadcastReceiver? = null
@@ -218,15 +232,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         videoRenderer.hideMirror(hidden)
     }.apply {
         onTransition = { next ->
-            // After mirror teardown the protocol may enter an audio placeholder without a music stream.
-            val real = next?.takeUnless { it.mode == CastMode.MUSIC && !musicStream }
-            diagnostics.transition(real, connectionGeneration.get(), mirrorCounts())
+            diagnostics.transition(next, connectionGeneration.get(), mirrorCounts())
         }
     }
     val casting = control.session
     private var mirrorQuality = MirrorQuality(null)
-    var mirrorReport = MirrorReport()
-        private set
+    private val _mirrorReport = MutableStateFlow(MirrorReport())
+    internal val mirrorReports = _mirrorReport.asStateFlow()
+    var mirrorReport: MirrorReport
+        get() = _mirrorReport.value
+        private set(value) { _mirrorReport.value = value }
     private val _waitingForNext = MutableStateFlow(false)
     val waitingForNext = _waitingForNext.asStateFlow()
 
@@ -240,8 +255,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         if (_serverState.value != ServerState.RUNNING || casting.value !== expected) return
         // Stops the old sender, revokes its PIN and cancels playback jobs before advertising again.
         diagnostics.ending(expected, CastEnd.SWITCH)
-        _restartServer()
-        _waitingForNext.value = _serverState.value == ServerState.RUNNING && _connectionCount.value == 0
+        _restartServer(waitForNext = true)
     }
 
     fun answerPin(expected: PairingPrompt, show: Boolean) {
@@ -273,6 +287,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         return LocalBinder()
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
@@ -394,6 +409,25 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             }
         }
         lifecycleScope.launch {
+            pendingArt.collectLatest { request ->
+                if (request == null) return@collectLatest
+                try {
+                    val bitmap = withContext(Dispatchers.Default) { decodeCover(request.data) }
+                        ?: return@collectLatest
+                    fun current() = request.epoch === streamEpoch && request.owner === casting.value &&
+                        pendingArt.value === request && _connectionCount.value > 0
+                    if (!current()) return@collectLatest
+                    _trackInfo.update { if (current()) it.copy(coverArt = bitmap) else it }
+                    if (!current()) return@collectLatest
+                    _coverArtBytes = request.data.takeIf { it.size <= 512 * 1024 }
+                    _updateMediaMetadata()
+                    _refreshDacpPlayer()
+                } finally {
+                    pendingArt.compareAndSet(request, null)
+                }
+            }
+        }
+        lifecycleScope.launch {
             prompt.collectLatest { request ->
                 if (request != null) {
                     delay(45_000)
@@ -407,6 +441,17 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 if (!musicOnly() || musicSleep.value != null) return@watch
                 diagnostics.ending(casting.value, CastEnd.TIMER)
                 if (hostVisible || prefs[Prefs.RUN_IN_BACKGROUND]) _restartServer() else stopServer()
+            }
+        }
+        // The TV launcher and an idle foreground screen do not need a CPU lock. Preserve
+        // background discovery when requested, and keep an active sender connected if the
+        // display turns off. Keep the same lock when the sender opens more connections.
+        lifecycleScope.launch {
+            combine(_serverState, _connectionCount, prefs.observe { this[Prefs.RUN_IN_BACKGROUND] }) {
+                    state, clients, background ->
+                state == ServerState.RUNNING && (clients > 0 || background)
+            }.distinctUntilChanged().collectLatest { needed ->
+                if (needed) keepReceiverAwake()
             }
         }
         lifecycleScope.launch {
@@ -448,21 +493,55 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             }
         }
         lifecycleScope.launch {
+            // A start reads current settings and validates them before publishing. Changes made
+            // while stopped, or a delayed request from a previous start, must not restart it again.
             prefs.changes()
-                .filter { Prefs.all[it]?.restart == true }
+                .mapNotNull { key ->
+                    if (Prefs.all[key]?.restart == true && _serverState.value == ServerState.RUNNING)
+                        startupJob else null
+                }
                 .debounce(SERVER_RESTART_DEBOUNCE_MS)
-                .collect {
+                .collect { owner ->
+                    if (startupJob !== owner || _serverState.value != ServerState.RUNNING) return@collect
                     if (_connectionCount.value > 0) pendingSettings = true else _restartServer()
                 }
+        }
+    }
+
+    // Runs on Main. Ending the last connection, stopping the service or changing the
+    // background preference cancels this lease. A stalled receiver cannot hold it forever.
+    private suspend fun keepReceiverAwake() {
+        try {
+            val power = getSystemService(PowerManager::class.java) ?: return
+            val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airplay:server")
+            lock.setReferenceCounted(false)
+            try {
+                while (true) {
+                    lock.acquire(WAKE_TIMEOUT_MS)
+                    delay(WAKE_RENEW_MS)
+                }
+            } finally {
+                if (lock.isHeld) lock.release()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Receiver CPU lock unavailable", e)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_START_SERVER) {
-            promoteToForeground()
+            try {
+                promoteToForeground()
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "Foreground service denied", e)
+                startupIssue.value = "请在电视上打开镜屿投屏后启动接收"
+                _failStart()
+                return START_NOT_STICKY
+            }
             _startServer(ensureServiceStarted = false)
-            if (_serverState.value != ServerState.RUNNING) stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -511,7 +590,14 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         NativeBridge.nativeSetDisplaySize(nativeHandle, minOf(w, next.width), minOf(h, next.height), next.fps)
         mirrorReport = mirrorReport.copy(limit = next, next = next)
     }
-    var hostVisible = false
+    @Volatile var hostVisible = false
+        set(value) {
+            field = value
+            if (value && pendingSettings && _connectionCount.value == 0) {
+                _mainHandler.removeCallbacks(applyWhenIdle)
+                _mainHandler.post(applyWhenIdle)
+            }
+        }
     private val stopWhenIdle = Runnable {
         if (!hostVisible && !prefs[Prefs.RUN_IN_BACKGROUND] &&
             _connectionCount.value == 0 && _serverState.value == ServerState.RUNNING) {
@@ -527,55 +613,96 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _startServer(ensureServiceStarted = true)
     }
 
-    private fun _startServer(ensureServiceStarted: Boolean) {
-        if (_serverState.value == ServerState.RUNNING) return
-        startupIssue.value = null
-        try {
-            initializeReceiver(ensureServiceStarted)
-        } catch (e: RuntimeException) {
-            Log.e(TAG, "Receiver initialization failed", e)
-            startupIssue.value = "检查局域网权限及系统对后台服务的限制"
-            _failStart()
-        } catch (e: LinkageError) {
-            Log.e(TAG, "Native library unavailable", e)
-            startupIssue.value = "此设备无法加载接收组件，请检查系统和安装包"
-            _failStart()
-        }
+    private data class StartSettings(
+        val name: String, val allowSwitch: Boolean, val requirePin: Boolean,
+        val decoder: DecoderSelector.Request
+    )
+    private data class Prepared(val handle: Long, val decoders: DecoderSelector.Selection)
+    private var startupJob: Job? = null
+    private val hardwareAddress by lazy { getHwAddr() }
+
+    private fun startSettings(): StartSettings {
+        val (w, h) = _displaySize(clamp = false)
+        return StartSettings(prefs[Prefs.SERVER_NAME], prefs[Prefs.ALLOW_NEW_CONN], prefs[Prefs.REQUIRE_PIN],
+            DecoderSelector.Request(w, h, prefs[Prefs.MAX_FPS], Prefs.forced(prefs[Prefs.H265])))
     }
 
-    private fun initializeReceiver(ensureServiceStarted: Boolean) {
+    // No listener, multicast lock or wake lock is acquired on the worker. Only a complete,
+    // current result is attached to the service on Main. A stopped Activity cannot revive it.
+    private suspend fun prepareReceiver(settings: StartSettings): Prepared {
+        val decoders = videoRenderer.selector.probe(settings.decoder)
+        currentCoroutineContext().ensureActive()
+        val address = hardwareAddress
+        val path = filesDir.resolve("airplay.pem").absolutePath
+        // Pre-AAudio devices need the AudioManager defaults for the OpenSL ES backend.
+        NativeBridge.nativeSetDefaultStreamValues(
+            audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0,
+            audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 0
+        )
+        currentCoroutineContext().ensureActive()
+        return Prepared(NativeBridge.nativeInit(this, address, settings.name, path,
+            settings.allowSwitch, settings.requirePin), decoders)
+    }
+
+    private fun _startServer(ensureServiceStarted: Boolean, waitForNext: Boolean = false) {
+        if (_serverState.value == ServerState.RUNNING || _serverState.value == ServerState.STARTING) return
+        _serverState.value = ServerState.STARTING
+        startupIssue.value = null
+        val task = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                while (true) {
+                    if (!hasLocalNetwork()) {
+                        startupIssue.value = "请允许局域网访问后重新启动接收"
+                        _failStart()
+                        return@launch
+                    }
+                    val settings = startSettings()
+                    val prepared = startup.acquire(
+                        prepare = { prepareReceiver(settings) },
+                        stillWanted = { hasLocalNetwork() && settings == startSettings() },
+                        discard = { if (it.handle != 0L) NativeBridge.nativeDestroy(it.handle) }
+                    ) ?: continue
+                    nativeHandle = prepared.handle
+                    initializeReceiver(ensureServiceStarted, settings.name, prepared.decoders)
+                    _waitingForNext.value = waitForNext && _serverState.value == ServerState.RUNNING &&
+                        _connectionCount.value == 0
+                    return@launch
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                // A blocking worker can still throw after cancellation. Never fail its replacement.
+                currentCoroutineContext().ensureActive()
+                Log.e(TAG, "Receiver initialization failed", e)
+                startupIssue.value = "检查局域网权限及系统对后台服务的限制"
+                _failStart()
+            } catch (e: LinkageError) {
+                currentCoroutineContext().ensureActive()
+                Log.e(TAG, "Native library unavailable", e)
+                startupIssue.value = "此设备无法加载接收组件，请检查系统和安装包"
+                _failStart()
+            }
+        }
+        startupJob = task
+        task.start()
+    }
+
+    private fun initializeReceiver(
+        ensureServiceStarted: Boolean, effectiveName: String, decoders: DecoderSelector.Selection
+    ) {
         if (!hasLocalNetwork()) {
             log("Local network permission denied")
             _failStart()
             return
         }
-        val effectiveName = prefs[Prefs.SERVER_NAME].ifBlank { Prefs.SERVER_NAME.def }
-
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airplay:server").apply { acquire() }
-
-        nsdManager = NsdServiceManager(this, diagnostics::network) { discovery.value = it }.apply { acquireMulticastLock() }
-
-        val hwAddr = getHwAddr()
-        val keyFile = filesDir.resolve("airplay.pem").absolutePath
-        val nohold = prefs[Prefs.ALLOW_NEW_CONN]
-        val requirePin = prefs[Prefs.REQUIRE_PIN]
-
-        // oboe's OpenSL ES backend (pre-AAudio devices, API < 27) can't discover native
-        // rate / burst size itself; feed it AudioManager values so low-latency buffer
-        // sizing works there
-        // see: https://github.com/google/oboe/blob/main/docs/GettingStarted.md#obtaining-optimal-latency
-        NativeBridge.nativeSetDefaultStreamValues(
-            audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0,
-            audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 0
-        )
-        nativeHandle = NativeBridge.nativeInit(this, hwAddr, effectiveName, keyFile, nohold, requirePin)
         if (nativeHandle == 0L) {
             startupIssue.value = "接收组件初始化失败，请重新启动接收"
             log("Native init failed")
             _failStart()
             return
         }
+        nsdManager = NsdServiceManager(this, diagnostics::network) { discovery.value = it }
+        nsdManager?.acquireMulticastLock()
         audioRenderer.attachEngine(nativeHandle)
 
         // apply settings from preferences
@@ -586,8 +713,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         videoRenderer.protect = prefs[Prefs.MIRROR_PROTECT]
         val overscanned = prefs[Prefs.OVERSCANNED]
         val audioLatencyMs = prefs[Prefs.AUDIO_LATENCY_MS]
-        val (reqW, reqH) = _displaySize(clamp = false)
-        val h265 = videoRenderer.selectDecoders(reqW, reqH, maxFps, Prefs.forced(prefs[Prefs.H265]))
+        val h265 = videoRenderer.selectDecoders(decoders)
         val alac = prefs[Prefs.ALAC_ENABLED]
         val aac = prefs[Prefs.AAC_ENABLED]
 
@@ -629,6 +755,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             return
         }
 
+        listening = true
+
         // register mdns services
         val raopTxt = NativeBridge.nativeGetRaopTxtRecords(nativeHandle) ?: emptyMap()
         val airplayTxt = NativeBridge.nativeGetAirplayTxtRecords(nativeHandle) ?: emptyMap()
@@ -665,12 +793,12 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             Prefs.LANDSCAPE -> false
             else -> resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         }
-        val (rawW, rawH) = realDisplaySize()
-        val device = if (portrait != rawH >= rawW) rawH to rawW else rawW to rawH
-        if (res == Prefs.PORTRAIT || res == Prefs.LANDSCAPE) return device
         val (w, h) = if (res.contains("x")) {
             res.split("x").let { it[0].toInt() to it[1].toInt() }
-        } else device
+        } else {
+            val (rawW, rawH) = realDisplaySize()
+            if (portrait != rawH >= rawW) rawH to rawW else rawW to rawH
+        }
         if (!clamp) return w to h
         // strict decoders black-screen past their limits; advertised size is only upper bound for senders
         val (maxW, maxH) = videoRenderer.maxResolution()
@@ -689,25 +817,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _failStart() {
-        if (_serverState.value == ServerState.RUNNING) {
-            _shutdown()
-            stopSelf()
-        } else {
-            audioRenderer.detachEngine()
-            if (nativeHandle != 0L) {
-                NativeBridge.nativeDestroy(nativeHandle)
-                nativeHandle = 0L
-            }
-            nsdManager?.release()
-            nsdManager = null
-            wakeLock?.takeIf { it.isHeld }?.release()
-            wakeLock = null
-        }
+        _shutdown()
         _serverState.value = ServerState.ERROR
         if (foregroundStarted) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             foregroundStarted = false
         }
+        stopSelf()
     }
 
     fun stopServer() {
@@ -717,14 +833,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         stopSelf()
     }
 
-    private fun _restartServer() {
+    private fun _restartServer(waitForNext: Boolean = false) {
         if (_serverState.value != ServerState.RUNNING) return
         _shutdown()
-        _startServer(ensureServiceStarted = false)
-        if (_serverState.value != ServerState.RUNNING) stopSelf()
+        _startServer(ensureServiceStarted = false, waitForNext = waitForNext)
     }
 
     private fun _shutdown() {
+        startupJob?.cancel()
+        startupJob = null
+        lastNotice = null
         diagnostics.ending(casting.value, CastEnd.RECEIVER)
         musicStream = false
         mirrorQuality = MirrorQuality(null)
@@ -736,7 +854,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _mainHandler.removeCallbacks(stopWhenIdle)
         audioRenderer.detachEngine()
         if (nativeHandle != 0L) {
-            NativeBridge.nativeStop(nativeHandle)
+            if (listening) NativeBridge.nativeStop(nativeHandle)
+            listening = false
             NativeBridge.nativeDestroy(nativeHandle)
             nativeHandle = 0L
         }
@@ -745,8 +864,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         usbAdvertiser = null
         nsdManager?.release()
         nsdManager = null
-        wakeLock?.takeIf { it.isHeld }?.release()
-        wakeLock = null
+        discovery.value = Discovery()
         control.end()
         streamEpoch = Any()
         videoRenderer.release()
@@ -760,8 +878,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _videoResolution.value = ""
         _videoTitle.value = ""
         _progressBaseTime = 0L
-        _lastVideoPollAt = 0
+        _videoPollUntil.value = 0L
         _videoPollSuppressed = false
+        pendingArt.value = null
         _coverArtBytes = null
         _trackInfo.value = TrackInfo()
         _positionMs.value = 0
@@ -820,15 +939,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     fun stopVideoPlayback() {
-        _videoPollSuppressed = true
         diagnostics.ending(casting.value?.takeIf { it.mode == CastMode.VIDEO }, CastEnd.STOPPED)
         _endVideoPlayback("AirPlay Video stopped (local)")
     }
 
     private fun _endVideoPlayback(message: String) {
-        if (!_videoPlaybackActive.value) return
-        // lingering polls after a stop must not bounce the UI back to a pending session
+        if (!_videoPlaybackActive.value && !videoSessionPending()) return
+        // Stop pending UI immediately. Lingering polls must not bring it back before /play.
         _videoPollSuppressed = true
+        _videoPollUntil.value = 0L
+        if (!_videoPlaybackActive.value) return
         _videoPlaybackActive.value = false
         control.end(CastMode.VIDEO)
         restoreUnderlyingSession()
@@ -837,11 +957,12 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         log(message)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onDestroy() {
         stopServer()
-        _mainHandler.removeCallbacks(stopWhenIdle)
-        _mainHandler.removeCallbacks(refreshPlayer)
-        _mainHandler.removeCallbacks(applyVolume)
+        // This handler belongs only to this service. nativeStop can enqueue idle and UI work
+        // during teardown, including a pending request to bring the Activity to the front.
+        _mainHandler.removeCallbacksAndMessages(null)
         dacpPlayer.release()
         mediaReceiver?.let {
             try { unregisterReceiver(it) } catch (_: Exception) {}
@@ -866,7 +987,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onVideoSessionPoll() {
-        _lastVideoPollAt = SystemClock.elapsedRealtime()
+        if (!_videoPlaybackActive.value && !_videoPollSuppressed) {
+            _videoPollUntil.value = SystemClock.elapsedRealtime() + VIDEO_POLL_PENDING_TIMEOUT_MS
+        }
     }
 
     override fun onVideoPlay(location: String, startPositionSeconds: Float) {
@@ -919,8 +1042,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onVideoSize(srcW: Float, srcH: Float, w: Float, h: Float) {
-        // The decoder computes its input buffer size as width * height * 3 / 4.
-        if (!w.isFinite() || !h.isFinite() || w < 1f || h < 1f || w.toDouble() * h * 3 > Int.MAX_VALUE) return
+        // Reject corrupt dimensions before they reach SurfaceTexture or a vendor allocation.
+        if (!w.isFinite() || !h.isFinite() || w !in 1f..8192f || h !in 1f..8192f ||
+            w.toDouble() * h > 8192L * 4320L) return
         sleepTimer.end()
         clearPin()
         _videoAspect.value = w / h
@@ -1038,8 +1162,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _clientVolDir = 0
     }
 
-    override fun onConnectionInit() {
+    // UxPlay can deliver the final disconnect and the next accept from different threads.
+    // Serialize session ownership, independently of the service's main-thread shutdown path.
+    private val connections = Any()
+    override fun onConnectionInit() = synchronized(connections) {
         _waitingForNext.value = false
+        _mainHandler.removeCallbacks(stopWhenIdle)
+        _mainHandler.removeCallbacks(applyWhenIdle)
         val firstConnection = _connectionCount.value == 0
         if (firstConnection) {
             streamEpoch = Any()
@@ -1047,10 +1176,11 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         }
         _connectionCount.update { it + 1 }
         log("Sender connected (${_connectionCount.value})")
-        if (firstConnection && shouldLaunchOnConnect()) launchMainActivity()
+        if (firstConnection && !hostVisible && shouldLaunchOnConnect()) launchMainActivity()
     }
 
-    override fun onConnectionDestroy() {
+    override fun onConnectionDestroy() = synchronized(connections) {
+        if (_connectionCount.value == 0) return@synchronized
         _connectionCount.update { (it - 1).coerceAtLeast(0) }
         if (_connectionCount.value == 0) {
             val ended = Any()
@@ -1076,8 +1206,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             control.end()
             _videoResolution.value = ""
             _videoTitle.value = ""
-            _lastVideoPollAt = 0
+            _videoPollUntil.value = 0L
             _videoPollSuppressed = false
+            pendingArt.value = null
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
             _positionMs.value = 0
@@ -1112,9 +1243,12 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onMetadata(data: ByteArray) {
         val epoch = streamEpoch
         val map = DmapParser.parse(data)
-        val info = TrackInfo.fromDmap(map, _trackInfo.value.coverArt)
+        val info = TrackInfo.fromDmap(map)
         if (epoch !== streamEpoch || _connectionCount.value == 0) return
-        _trackInfo.value = info
+        _trackInfo.update {
+            if (epoch === streamEpoch && _connectionCount.value > 0) info.copy(coverArt = it.coverArt) else it
+        }
+        if (epoch !== streamEpoch || _connectionCount.value == 0) return
         if (info.durationMs > 0) _durationMs.value = info.durationMs
         _updateMediaMetadata()
         _refreshDacpPlayer()
@@ -1122,24 +1256,22 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onCoverArt(data: ByteArray) {
-        // Avoid full-size album art allocations and oversized media notifications on older TVs.
-        if (data.isEmpty() || data.size > 4 * 1024 * 1024) return
-        val epoch = streamEpoch
-        val owner = casting.value
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, opts)
-        if (opts.outWidth <= 0 || opts.outHeight <= 0) return
-        val edge = maxOf(opts.outWidth, opts.outHeight)
-        if (edge > 16384) return
-        opts.inJustDecodeBounds = false
-        opts.inSampleSize = 1
-        while (edge / opts.inSampleSize > 512) opts.inSampleSize *= 2
-        val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return
-        if (epoch !== streamEpoch || owner !== casting.value || _connectionCount.value == 0) return
-        _coverArtBytes = data.takeIf { it.size <= 512 * 1024 }
-        _trackInfo.value = _trackInfo.value.copy(coverArt = bmp)
-        _updateMediaMetadata()
-        _refreshDacpPlayer()
+        // Conflate artwork bursts. Never decode album art on a sender's protocol thread.
+        if (data.isEmpty() || data.size > 4 * 1024 * 1024 || _connectionCount.value == 0) return
+        pendingArt.value = Artwork(streamEpoch, casting.value, data)
+    }
+
+    private fun decodeCover(data: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        } catch (_: RuntimeException) { return null }
+        catch (_: OutOfMemoryError) { return null }
+        if (bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) return null
+        val edge = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (edge > 512 * sample) sample *= 2
+        return decodeTvImage(sample, false) { BitmapFactory.decodeByteArray(data, 0, data.size, it) }
     }
 
     override fun onProgress(start: Long, curr: Long, end: Long) {
@@ -1179,7 +1311,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             videoRenderer.stopSession()
             _mirroringActive.value = false
         }
-        _setAudioOnly(!running && _connectionCount.value > 0)
+        _setAudioOnly(!running && musicStream && _connectionCount.value > 0)
         if (!running) {
             control.end(CastMode.MIRROR)
             restoreUnderlyingSession()
@@ -1198,9 +1330,11 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _refreshDacpPlayer()
         if (audioOnly && !prev) {
             mediaSession?.isActive = true
+            _updateMediaNotification()
             log("Audio mode")
         } else if (!audioOnly && prev) {
             mediaSession?.isActive = false
+            pendingArt.value = null
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
             _positionMs.value = 0
@@ -1229,17 +1363,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _setPlaying(playing: Boolean) {
+        // Freeze the extrapolated position before changing the flag used by currentPositionMs().
+        val position = currentPositionMs()
+        _positionMs.value = position
+        _progressBaseMs = position
+        _progressBaseTime = if (playing) SystemClock.elapsedRealtime() else 0L
         _playing.value = playing
         _refreshDacpPlayer()
-        if (playing) {
-            // resume extrapolation from current position
-            _progressBaseMs = _positionMs.value
-            _progressBaseTime = SystemClock.elapsedRealtime()
-        } else {
-            // freeze position
-            _positionMs.value = currentPositionMs()
-            _progressBaseTime = 0
-        }
         _updatePlaybackState()
     }
 
@@ -1393,17 +1523,23 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
-        return _buildMediaNotification()
-    }
+    private data class Notice(val track: TrackInfo?, val playing: Boolean, val pin: Boolean)
+    private var lastNotice: Notice? = null
+
+    private fun notice() = Notice(
+        _trackInfo.value.takeIf { _audioOnly.value && it.title.isNotEmpty() },
+        _playing.value, prompt.value != null
+    )
 
     private fun promoteToForeground() {
+        val content = notice()
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            _buildMediaNotification(content),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
         )
+        lastNotice = content
         foregroundStarted = true
     }
 
@@ -1411,18 +1547,17 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         return prefs[Prefs.LAUNCH_ON_CONNECT]
     }
 
-    private fun _buildMediaNotification(): Notification {
+    private fun _buildMediaNotification(content: Notice): Notification {
         val intent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        val info = _trackInfo.value
-        val isAudio = _audioOnly.value && info.title.isNotEmpty()
+        val info = content.track
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(pi)
             .setOngoing(true)
 
-        if (isAudio) {
+        if (info != null) {
             builder.setContentTitle(info.title).setContentText(info.artist).setSubText(info.album)
             info.coverArt?.let { builder.setLargeIcon(it) }
             mediaSession?.sessionToken?.let { token ->
@@ -1432,12 +1567,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                         .setShowActionsInCompactView(0, 1, 2)
                 )
                 // transport action buttons
-                builder.addAction(android.R.drawable.ic_media_previous, "Prev", _mediaAction(ACTION_PREV))
-                builder.addAction(android.R.drawable.ic_media_pause, "Pause", _mediaAction(ACTION_PLAY_PAUSE))
-                builder.addAction(android.R.drawable.ic_media_next, "Next", _mediaAction(ACTION_NEXT))
+                builder.addAction(android.R.drawable.ic_media_previous, "上一首", _mediaAction(ACTION_PREV))
+                builder.addAction(if (content.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    if (content.playing) "暂停" else "播放", _mediaAction(ACTION_PLAY_PAUSE))
+                builder.addAction(android.R.drawable.ic_media_next, "下一首", _mediaAction(ACTION_NEXT))
             }
         } else {
-            if (prompt.value != null) {
+            if (content.pin) {
                 builder.setContentTitle(getString(R.string.notification_pin_title))
                     .setContentText("请在电视上查看连接请求")
             } else {
@@ -1449,7 +1585,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun launchMainActivity() {
-        Handler(Looper.getMainLooper()).post {
+        val epoch = streamEpoch
+        _mainHandler.post {
+            if (epoch !== streamEpoch || _connectionCount.value == 0 || hostVisible ||
+                _serverState.value != ServerState.RUNNING) return@post
             val launchIntent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             try {
@@ -1470,11 +1609,24 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         )
     }
 
+    private val noticePending = java.util.concurrent.atomic.AtomicBoolean()
     private fun _updateMediaNotification() {
-        if (_serverState.value != ServerState.RUNNING) return
+        if (_serverState.value == ServerState.RUNNING && noticePending.compareAndSet(false, true)) {
+            _mainHandler.post(refreshNotification)
+        }
+    }
+
+    // A position update does not change the notification. Avoid rebuilding the artwork and
+    // sending it through Binder on every progress callback.
+    private val refreshNotification = Runnable {
+        noticePending.set(false)
+        if (_serverState.value != ServerState.RUNNING) return@Runnable
+        val content = notice()
+        if (content == lastNotice) return@Runnable
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         try {
-            nm.notify(NOTIFICATION_ID, _buildMediaNotification())
+            nm.notify(NOTIFICATION_ID, _buildMediaNotification(content))
+            lastNotice = content
         } catch (e: RuntimeException) {
             Log.w(TAG, "Media notification could not be updated", e)
         }
@@ -1482,11 +1634,15 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     enum class ServerState {
         STOPPED,
+        STARTING,
         RUNNING,
         ERROR
     }
 
     companion object {
+        private val startup = ReceiverStartup()
+        private const val WAKE_TIMEOUT_MS = 15 * 60_000L
+        private const val WAKE_RENEW_MS = 10 * 60_000L
         private const val TAG = "AirPlayService"
         private const val CLIENT_VOL_EPS = 0.033f
         private const val CLIENT_VOL_MAX_STEPS = 32

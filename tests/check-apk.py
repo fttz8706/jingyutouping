@@ -6,7 +6,7 @@ import struct
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-apk = root / "dist/JingyuCast-1.9.0-alpha1.apk"
+apk = root / "dist/JingyuCast-2.0.0-alpha1.apk"
 with zipfile.ZipFile(apk) as bundle:
     assert bundle.testzip() is None
     assert bundle.read("assets/album.html") == (root/"app/src/main/assets/album.html").read_bytes()
@@ -21,6 +21,12 @@ with zipfile.ZipFile(apk) as bundle:
     for cls in ("renderer/BufferWatch", "service/CastDiagnostics", "service/CastReport", "service/TvResources", "ui/ReportScreenKt"):
         assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex
     assert b"CastDiagnosticsTest" not in dex
+    for cls in ("renderer/TvPlaybackKt", "renderer/TvMemory", "service/ReceiverStartup",
+                "ui/HarborLinkKt", "ui/TvImagesKt", "renderer/VideoPipeline"):
+        assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex, cls
+    for test in (b"IdleProfileTest", b"PlaybackProfileTest", b"ReceiverObserverTest", b"TvPerformanceTest", b"DisplayLoop;",
+                 b"DacpControllerTest", b"TvDeviceTest", b"TvImageTest"):
+        assert test not in dex, test
     for cls in ("renderer/MirrorClock", "renderer/MirrorQuality", "renderer/DrainTail", "service/MirrorAdjustment"):
         assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex
     assert b"library/MovieRecovery;" in dex and b"library/MovieHealth;" in dex
@@ -34,10 +40,18 @@ with zipfile.ZipFile(apk) as bundle:
     bridge = (root/"app/src/main/kotlin/io/github/jqssun/airplay/bridge/NativeBridge.kt").read_text()
     methods = re.findall(r"external fun (\w+)\(", bridge)
     assert len(methods)>15
-    for arch, machine in (("arm64-v8a", 183), ("armeabi-v7a", 40), ("x86_64", 62)):
-        for lib in ("libairplay_native.so", "libcrypto.so", "liboboe.so", "libc++_shared.so"):
+    abis = {"arm64-v8a": 183, "armeabi-v7a": 40, "x86_64": 62}
+    receiver_libs = ("libairplay_native.so", "libcrypto.so", "liboboe.so", "libc++_shared.so")
+    # AndroidX also ships one graphics path library per ABI through Gradle.
+    all_libs = (*receiver_libs, "libandroidx.graphics.path.so")
+    assert {f for f in bundle.namelist() if f.endswith(".so")} == {
+        f"lib/{arch}/{lib}" for arch in abis for lib in all_libs
+    }
+    for arch, machine in abis.items():
+        for lib in all_libs:
             data = bundle.read(f"lib/{arch}/{lib}")
-            assert data == (root/"app/src/main/jniLibs"/arch/lib).read_bytes()
+            if lib in receiver_libs:
+                assert data == (root/"app/src/main/jniLibs"/arch/lib).read_bytes()
             assert data.startswith(b'\x7fELF') and struct.unpack_from('<H',data,18)[0] == machine
         native = bundle.read(f"lib/{arch}/libairplay_native.so")
         for method in methods:

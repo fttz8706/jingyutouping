@@ -62,7 +62,7 @@ internal fun ReportDetails(report: CastReport) = with(report) {
 private fun ResourceBar() {
     val app = LocalContext.current.applicationContext
     var reading by remember { mutableStateOf<TvResources?>(null) }
-    LaunchedEffect(app) {
+    WhileVisible(app) {
         while (true) {
             reading = readTvResources(app)
             delay(5000)

@@ -3,7 +3,6 @@ package io.github.jqssun.airplay.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -15,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,8 +68,9 @@ internal fun rememberMovieRemote(ip: String): RemoteLink {
             link.server = server
             link.code = bitmap
             while (!server.expired()) {
+                val revision = server.revision
                 link.connected = server.paired
-                delay(250)
+                server.awaitChange(revision)
             }
             link.issue = if (link.connected) "遥控已断开" else "二维码已过期，重新开启可配对"
             link.disable()
@@ -139,7 +138,7 @@ internal fun MovieMenu(
                 .background(Color(0xfa0c1c34)).padding(26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("手机扫码遥控", fontSize = 22.sp, color = Color.White)
-                remote.code?.let { Image(it.asImageBitmap(), "遥控配对二维码", Modifier.size(214.dp)) }
+                remote.code?.let { QrImage(it, "遥控配对二维码", Modifier.size(214.dp)) }
                 Note("仅在可信网络中使用。手机可查看当前播放队列的片名并选集。二维码两分钟内有效，按返回键取消。")
             }
         } else {

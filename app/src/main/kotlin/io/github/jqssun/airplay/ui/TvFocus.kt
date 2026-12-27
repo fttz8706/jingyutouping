@@ -4,6 +4,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,4 +50,14 @@ suspend fun FocusRequester.requestFocusUntilLanded(
         if (isFocused?.invoke() == true) return true
     }
     return false
+}
+
+// UI sampling ends on Home/standby. The receiver owns playback, retries and sleep deadlines.
+@Composable
+internal fun WhileVisible(key: Any?, sample: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    val latest by rememberUpdatedState(sample)
+    LaunchedEffect(owner, key) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { latest() }
+    }
 }

@@ -15,9 +15,26 @@ test -f "$platform"
 mkdir -p build/tests
 out=$(mktemp -d build/tests/mirror.XXXXXXXX)
 trap 'rm -rf "$out"' EXIT
-echo 'package android.os; public class Build { public static String HARDWARE="test", BRAND="test"; }' >"$out/Build.java"
+echo 'package android.os; public class Build { public static String HARDWARE="test", BRAND="test"; public static class VERSION { public static int SDK_INT=24; } }' >"$out/Build.java"
 echo 'package android.os; public class SystemClock { public static long elapsedRealtime() { return System.nanoTime()/1000000; } }' >"$out/SystemClock.java"
 echo 'package android.content; public class Context {}' >"$out/Context.java"
+for type in EGLConfig EGLContext EGLDisplay; do
+  echo "package android.opengl; public final class $type {}" >"$out/$type.java"
+done
+echo 'package android.opengl; public final class EGLSurface { public android.view.Surface target; }' >"$out/EGLSurface.java"
+echo 'package android.opengl; public final class Matrix { public static void setIdentityM(float[] m, int i) {} }' >"$out/Matrix.java"
+echo 'package android.util; public final class Log {
+    public static int i(String tag, String msg) { return 0; }
+    public static int w(String tag, String msg) { return 0; }
+    public static int w(String tag, String msg, Throwable cause) { System.err.println(msg + ": " + cause); return 0; }
+    public static int e(String tag, String msg, Throwable cause) { System.err.println("Simulated driver: " + msg + ": " + cause); return 0; }
+}' >"$out/Log.java"
 cp="$classes:$stdlib:$platform"
-javac -d "$out" -cp "$cp" "$out"/*.java tests/mirror/*.java
+javac -d "$out" -cp "$cp" "$out"/*.java tests/mirror/*.java tests/mirror/display/*.java
 java -Xmx64m -cp "$out:$cp" MirrorOutput
+java -Xmx64m -cp "$out:$cp" DisplayLoop
+if [[ -n ${BASELINE_JAR:-} ]]; then
+  test -f "$BASELINE_JAR"
+  java -Xmx64m -cp "$out:$BASELINE_JAR:$cp" DisplayLoop baseline
+fi
+java -Xmx64m -cp "$out:$cp" DisplayLoop current

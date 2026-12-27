@@ -2,14 +2,12 @@
 package io.github.jqssun.airplay.ui
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +70,6 @@ fun LinkCheck(ip: String, leave: () -> Unit) {
             })
             Note("仅测试本地连接，不会开始投屏。按返回键退出，两分钟后自动关闭。")
         }
-        bitmap?.let { Image(it.asImageBitmap(), "局域网测试二维码", Modifier.size(244.dp)) }
+        bitmap?.let { QrImage(it, "局域网测试二维码", Modifier.size(244.dp)) }
     }
 }

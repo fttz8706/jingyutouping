@@ -19,23 +19,33 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.jqssun.airplay.clip.ClipCache
 import io.github.jqssun.airplay.service.AirPlayService
+import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.ui.MainScreen
 import io.github.jqssun.airplay.ui.theme.AirPlayTheme
 import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
 import io.github.jqssun.airplay.viewmodel.MainViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: MainViewModel by viewModels()
+    // Use this application's settings store, including after the host has been recreated.
+    // Construct directly without looking up an AndroidViewModel constructor by reflection.
+    private val viewModel: MainViewModel by viewModels {
+        viewModelFactory { initializer { MainViewModel(application) } }
+    }
     private var service: AirPlayService? = null
     val isInPip = mutableStateOf(false)
 
@@ -63,6 +73,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hideSystemBars()
+        // Below Android 12 the system launch window uses our layered drawable. Once this
+        // window takes over, keep only the solid backdrop underneath the player.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) window.setBackgroundDrawableResource(R.color.window_ink)
         lifecycleScope.launch(Dispatchers.IO) { ClipCache.sweep(cacheDir) }
 
         val missing = buildList {
@@ -77,10 +91,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    viewModel.updateFromService()
-                    delay(200)
-                }
+                viewModel.observeReceiver()
             }
         }
 
@@ -99,11 +110,14 @@ class MainActivity : ComponentActivity() {
         if (supportsPip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    combine(
+                    merge<Any?>(
                         viewModel.serverState, viewModel.connectionCount,
                         viewModel.videoPlaybackActive, viewModel.videoPlaybackAspect,
-                        viewModel.videoAspect
-                    ) { _, _, _, _, _ -> }.collect { setPictureInPictureParams(_pipParams()) }
+                        viewModel.videoAspect, viewModel.mirroringActive, viewModel.casting, viewModel.pin
+                    ).conflate().collect {
+                        // Some TV builds advertise PiP but reject it for the current window.
+                        try { setPictureInPictureParams(_pipParams()) } catch (_: RuntimeException) {}
+                    }
                 }
             }
         }
@@ -131,12 +145,12 @@ class MainActivity : ComponentActivity() {
             viewModel.startServer()
         }
     }
-    
+
     private fun _refreshForeground() {
-        if (service?.serverState?.value == AirPlayService.ServerState.RUNNING) {
-            service?.checkNetwork()
-            startService(Intent(this, AirPlayService::class.java))
-        }
+        // A running receiver has already started its foreground service. A resume only
+        // needs to recheck the current route, not dispatch an empty service command.
+        val receiver = service ?: return
+        if (receiver.serverState.value == AirPlayService.ServerState.RUNNING) receiver.checkNetwork()
     }
 
     private fun _syncLocalNetwork(requested: Boolean = false) {
@@ -173,11 +187,12 @@ class MainActivity : ComponentActivity() {
     private val supportsPip by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
 
     fun enterPip() {
-        if (!supportsPip) return
+        if (!supportsPip || !_shouldAutoPip()) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        enterPictureInPictureMode(_pipParams())
+        try { enterPictureInPictureMode(_pipParams()) } catch (_: RuntimeException) {}
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun _pipParams(): PictureInPictureParams {
         val aspect = if (viewModel.videoPlaybackActive.value) viewModel.videoPlaybackAspect.value
             else viewModel.videoAspect.value
@@ -189,28 +204,49 @@ class MainActivity : ComponentActivity() {
         return builder.build()
     }
 
-    private fun _shouldAutoPip(): Boolean =
-        viewModel.serverState.value == AirPlayService.ServerState.RUNNING &&
-            viewModel.connectionCount.value > 0
+    // Pairing, music and privacy covers have no picture to move into a system window.
+    private fun _shouldAutoPip(): Boolean {
+        if (viewModel.serverState.value != AirPlayService.ServerState.RUNNING ||
+            viewModel.connectionCount.value <= 0 || viewModel.pin.value != null) return false
+        if (viewModel.videoPlaybackActive.value) return true
+        val session = viewModel.casting.value ?: return false
+        return viewModel.mirroringActive.value && session.mode == CastMode.MIRROR && !session.hidden
+    }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && _shouldAutoPip()) enterPip()
     }
 
-    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(inPip, newConfig)
-        isInPip.value = inPip
+    // Home and system dialogs may reveal the status bar without recreating the activity.
+    // Hide it once when the TV window regains focus, including on older Android builds.
+    private fun hideSystemBars() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !isInPip.value) hideSystemBars()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPip.value = isInPictureInPictureMode
+        if (!isInPictureInPictureMode && hasWindowFocus()) hideSystemBars()
     }
 
     override fun onStop() {
         super.onStop()
-        service?.hostVisible = false
-        // never stop mid-session
+        val receiver = service ?: return
+        receiver.hostVisible = false
+        // Never stop mid-session, or leave an invisible startup running after the user exits.
+        val state = receiver.serverState.value
         if (!viewModel.pref(Prefs.RUN_IN_BACKGROUND).value && !isChangingConfigurations &&
-            service?.serverState?.value == AirPlayService.ServerState.RUNNING &&
-            service?.connectionCount?.value == 0) {
-            service?.stopServer()
+            (state == AirPlayService.ServerState.RUNNING || state == AirPlayService.ServerState.STARTING) &&
+            receiver.connectionCount.value == 0) {
+            receiver.stopServer()
         }
     }
 

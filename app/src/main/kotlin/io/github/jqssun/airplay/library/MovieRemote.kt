@@ -5,6 +5,9 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Response.Status
 import java.util.UUID
 import java.util.ArrayDeque
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Only explicitly queued movies, in TV order. The wire format contains no paths or file IDs. */
 internal class RemoteQueue(names: List<String>, val current: Int) {
@@ -39,6 +42,19 @@ internal class MovieRemote(
     val address get() = "$origin/#$ticket"
     private val commands = ArrayDeque<String>()
     private var expires = clock() + 120_000
+    private var activeUntil = Long.MIN_VALUE
+    private val changes = MutableStateFlow(0L)
+    val revision get() = changes.value
+
+    @Synchronized fun hasReader() = !expired() && paired && clock() < activeUntil
+
+    // Read revision before taking commands. An action arriving just before suspension
+    // then causes an immediate return, even if both UI collectors are between frames.
+    suspend fun awaitChange(since: Long, maxWait: Long = Long.MAX_VALUE) {
+        val remaining = synchronized(this) { if (closed) 0L else expires - clock() }
+        val wait = minOf(remaining, maxWait)
+        if (wait > 0) withTimeoutOrNull(wait) { changes.first { it != since } }
+    }
     private var closed = false
     private var episode: String? = null
     private var snapshot = "{}"
@@ -74,12 +90,14 @@ internal class MovieRemote(
 
     @Synchronized
     fun retire() {
+        if (closed) return
         closed = true
         paired = false
         queue = null
         commands.clear()
         episode = null
         snapshot = "{}"
+        changes.value++
     }
 
     private fun reply(status: Status, body: String = "", mime: String = "text/plain") =
@@ -105,6 +123,8 @@ internal class MovieRemote(
             if (paired || h["x-ticket"] != ticket) return reply(Status.FORBIDDEN)
             paired = true
             expires = clock() + 600_000
+            activeUntil = clock() + READER_WINDOW
+            changes.value++
             return reply(Status.OK, token)
         }
         if (!paired || h["x-session"] != token) return reply(Status.UNAUTHORIZED)
@@ -113,7 +133,10 @@ internal class MovieRemote(
             return reply(Status.OK)
         }
         if (session.uri == "/state") {
+            val wake = !hasReader()
+            activeUntil = clock() + READER_WINDOW
             expires = clock() + 600_000
+            if (wake) changes.value++
             return reply(Status.OK, snapshot, "application/json")
         }
         if (session.uri != "/action" && session.uri != "/queue") return reply(Status.NOT_FOUND)
@@ -125,12 +148,16 @@ internal class MovieRemote(
         val action = h["x-command"] ?: return reply(Status.BAD_REQUEST)
         if (action !in ACTIONS && !SEEK.matches(action) && queue?.target(action) == null)
             return reply(Status.BAD_REQUEST)
-        if (commands.size >= 6) return reply(Status.TOO_MANY_REQUESTS)
+        if (commands.size >= COMMAND_LIMIT) return reply(Status.TOO_MANY_REQUESTS)
         commands.addLast(action)
+        activeUntil = clock() + READER_WINDOW
+        changes.value++
         return reply(Status.OK)
     }
 
     companion object {
+        const val COMMAND_LIMIT = 6
+        private const val READER_WINDOW = 4_000L
         private val ACTIONS = setOf("play", "pause", "next", "forward", "back", "audio", "subtitle")
         private val SEEK = Regex("seek:[0-9]{1,10}")
     }

@@ -38,6 +38,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.lifecycle.ViewModelProvider
 import io.github.jqssun.airplay.viewmodel.MainViewModel
+import kotlinx.coroutines.Job
 import org.junit.Rule
 import org.junit.Assert.*
 import org.junit.Test
@@ -47,6 +48,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
@@ -591,6 +594,9 @@ class TvSmokeTest {
             compose.onNodeWithText("请先将电视接入局域网", substring = true).assertIsDisplayed()
             compose.runOnIdle { state.value = ClipState(paired = true, received = 524288L, total = 1048576L) }
             compose.onNodeWithText("50%    ·    512 / 1024 KiB").assertIsDisplayed()
+            // Last block of the bundled sync clip ends partway through a KiB.
+            compose.runOnIdle { state.value = ClipState(paired = true, received = 542491L, total = 542491L) }
+            compose.onNodeWithText("100%    ·    530 / 530 KiB").assertIsDisplayed()
             compose.runOnIdle { state.value = ClipState(paired = true, error = "space") }
             compose.onNodeWithText("电视可用空间不足", substring = true).assertIsDisplayed()
         } finally {
@@ -624,6 +630,143 @@ class TvSmokeTest {
             node("照片轮播").assertExists()
         } finally {
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun remoteCanCancelAQueuedReceiverAndTryAgain() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences(Prefs.NAME, 0)
+        Prefs.AUTO_START.write(prefs, false)
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val receiver = Robolectric.buildService(AirPlayService::class.java).create()
+        val service = receiver.get()
+        try {
+            host.windowFocusChanged(true)
+            val model = ViewModelProvider(host.get())[MainViewModel::class.java]
+            compose.runOnIdle { model.bindService(service) }
+            withReceiverStartupBlocked {
+                repeat(2) {
+                    compose.onNodeWithText("启动接收").assertIsFocused()
+                        .performKeyInput { pressKey(Key.DirectionCenter) }
+                    compose.onNodeWithText("取消启动").assertIsFocused()
+                    assertTrue(Prefs.AUTO_START.read(prefs))
+                    assertEquals(AirPlayService.ServerState.STARTING, service.serverState.value)
+                    val pending = ReflectionHelpers.getField<Job>(service, "startupJob")
+                    assertTrue(pending.isActive)
+                    compose.onNodeWithText("取消启动").performKeyInput { pressKey(Key.DirectionCenter) }
+                    compose.onNodeWithText("启动接收").assertIsFocused()
+                    assertTrue(pending.isCancelled)
+                    assertFalse(Prefs.AUTO_START.read(prefs))
+                    assertEquals(AirPlayService.ServerState.STOPPED, service.serverState.value)
+                }
+            }
+            settle()
+            compose.onNodeWithText("已暂停接收").assertIsDisplayed()
+            assertNull(service.startupIssue.value)
+            assertEquals(0L, ReflectionHelpers.getField<Long>(service, "nativeHandle"))
+        } finally {
+            host.pause().stop().destroy()
+            receiver.destroy()
+        }
+    }
+
+    @Test fun pendingVideoHasOnlyACancelActionAndLingeringPollsCannotStealFocus() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences(Prefs.NAME, 0)
+        Prefs.AUTO_START.write(prefs, false)
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val receiver = Robolectric.buildService(AirPlayService::class.java).create()
+        try {
+            host.windowFocusChanged(true)
+            val model = ViewModelProvider(host.get())[MainViewModel::class.java]
+            compose.runOnIdle { model.bindService(receiver.get()) }
+            compose.onNodeWithText("设置").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("电视名称").assertIsFocused()
+            compose.runOnIdle { receiver.get().onVideoSessionPoll() }
+            compose.onNodeWithText("正在等待视频").assertIsDisplayed()
+            compose.onNodeWithText("取消等待").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("电视名称").assertIsFocused()
+            compose.runOnIdle { receiver.get().onVideoSessionPoll() }
+            compose.onNodeWithText("取消等待").assertDoesNotExist()
+            compose.onNodeWithText("电视名称").assertIsFocused()
+        } finally {
+            host.pause().stop().destroy()
+            receiver.destroy()
+        }
+    }
+
+    @Config(sdk = [24], qualifiers = "zh-rCN-w640dp-h360dp-land-television-mdpi-notouch-dpad")
+    @Test fun android7KeepsRemoteFocusWhileStarting() = checkCompactHome()
+
+    @Config(sdk = [34], qualifiers = "zh-rCN-w640dp-h360dp-land-television-mdpi-notouch-dpad")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun compactHomeKeepsRemoteFocusWhileStartingAndFitsLongLabels() = checkCompactHome()
+
+    private fun checkCompactHome() {
+        val app = RuntimeEnvironment.getApplication()
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            // Robolectric on API 24 omits the signature grant from the AndroidX merged manifest.
+            shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+        val prefs = app.getSharedPreferences(Prefs.NAME, 0)
+        Prefs.AUTO_START.write(prefs, false)
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val receiver = Robolectric.buildService(AirPlayService::class.java).create()
+        val state = ReflectionHelpers.getField<
+            kotlinx.coroutines.flow.MutableStateFlow<AirPlayService.ServerState>>(receiver.get(), "_serverState")
+        try {
+            host.windowFocusChanged(true)
+            val model = ViewModelProvider(host.get())[MainViewModel::class.java]
+            compose.runOnIdle { model.bindService(receiver.get()) }
+            fun right(label: String) = compose.onNodeWithText(label).assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionRight) }
+            right("启动接收")
+            right("照片轮播")
+            // Select the widest label through the same focus path as the TV remote.
+            compose.onNodeWithText("画质 · 均衡").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("均衡    ", substring = true).assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionUp) }
+            compose.onNodeWithText("省带宽    ", substring = true).assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("画质 · 省带宽").assertIsFocused()
+            assertEquals("1280x720", model.pref(Prefs.RESOLUTION).value)
+            assertEquals(30, model.pref(Prefs.MAX_FPS).value)
+            assertEquals("1280x720", Prefs.RESOLUTION.read(prefs))
+            compose.runOnIdle { state.value = AirPlayService.ServerState.STARTING }
+            compose.onNodeWithText("取消启动").assertIsDisplayed()
+            compose.onNodeWithText("画质 · 省带宽").assertIsFocused()
+            compose.runOnIdle { state.value = AirPlayService.ServerState.RUNNING }
+            compose.onNodeWithText("投屏指南").assertIsDisplayed()
+            right("画质 · 省带宽")
+            right("家庭媒体库")
+            right("扫码发视频")
+            compose.onNodeWithText("设置").assertIsFocused()
+            for (text in listOf("投屏指南", "照片轮播", "画质 · 省带宽", "家庭媒体库", "扫码发视频", "设置")) {
+                val label = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+                val bounds = label.fetchSemanticsNode().boundsInRoot
+                label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getResult ->
+                    val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                    assertTrue(getResult(results))
+                    // Paragraph width includes rounding at fractional TV density. Compare the
+                    // actual line to the visible label bounds and verify that all glyphs fit.
+                    val layout = results.single()
+                    assertEquals(text, 1, layout.lineCount)
+                    assertFalse(text, layout.isLineEllipsized(0))
+                    assertEquals(text, layout.layoutInput.text.text)
+                    assertTrue(text, bounds.width > 0 && bounds.height > 0)
+                    // API 24 legacy graphics simulates a 36 px line for every font and
+                    // reports an empty visible range in a 32 px button. Measure the actual
+                    // visible glyphs on the native renderer with exactly the same viewport.
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        assertTrue(text, layout.getLineRight(0) > layout.getLineLeft(0))
+                        assertTrue(text, layout.getLineLeft(0) >= -1f)
+                        assertTrue(text, layout.getLineRight(0) <= bounds.width + 1f)
+                        assertEquals(text, text.length, layout.getLineEnd(0, visibleEnd = true))
+                        assertTrue(text, layout.getLineBottom(0) <= bounds.height + 1f)
+                    }
+                }
+            }
+        } finally {
+            host.pause().stop().destroy()
+            receiver.destroy()
         }
     }
 
@@ -664,6 +807,7 @@ class TvSmokeTest {
             node("镜像画质").assertExists()
             compose.waitForIdle()
             node("275 ms").assertExists()
+            node("音画校准").assertIsFocused()
             assertEquals(275, model.pref(Prefs.AUDIO_LATENCY_MS).value)
             press("音画校准")
             node("275 ms").assertExists()
@@ -682,12 +826,13 @@ class TvSmokeTest {
             assertTrue(model.pref(Prefs.AUTO_QUALITY).value)
             key("自动画质", Key.DirectionDown)
             key("返回画质设置", Key.DirectionCenter)
+            node("镜像优化").assertIsFocused()
             press("省带宽")
             compose.waitForIdle()
             node("画质 · 省带宽").assertExists()
             assertEquals("1280x720", model.pref(Prefs.RESOLUTION).value)
             assertEquals(Prefs.OFF, model.pref(Prefs.H265).value)
-            press("设置")
+            compose.onNodeWithText("设置").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
             press("设备切换与配对")
             compose.onNodeWithText("防抢投").assertIsFocused()
             val confirm = compose.onNodeWithText("显示前确认").assertIsDisplayed()
@@ -699,20 +844,25 @@ class TvSmokeTest {
             compose.waitForIdle()
             assertEquals(initial, model.pref(Prefs.CONFIRM_PIN).value)
             back()
+            node("设备切换与配对").assertIsFocused()
             press("连接诊断")
             node("音乐接收").assertExists()
             press("投屏报告与电视资源")
             node("电视当前状态").assertIsDisplayed()
             node("还没有投屏报告").assertIsDisplayed()
             key("返回连接诊断", Key.DirectionCenter)
+            node("投屏报告与电视资源").assertIsFocused()
             press("扫码测试连接")
             node("连接诊断   /   局域网").assertExists()
             back()
             node("镜像解码").assertExists()
+            node("扫码测试连接").assertIsFocused()
             back()
             node("投屏设置").assertExists()
+            node("连接诊断").assertIsFocused()
             back()
             node("照片轮播").assertExists()
+            compose.onNodeWithText("设置").assertIsFocused()
         } finally {
             controller.pause().stop().destroy()
         }
@@ -732,6 +882,8 @@ class TvSmokeTest {
             }
             service.onVideoSize(1920f, 1080f, 100000f, 100000f)
             service.onVideoSize(1920f, 1080f, 0.5f, 1080f)
+            service.onVideoSize(1920f, 1080f, 100000f, 20f)
+            service.onVideoSize(1920f, 1080f, 8192f, 8192f)
             assertEquals("1920x1080", service.videoResolution.value)
             assertEquals(0.5f, service.clientVolume(), 0.001f)
             settle()
@@ -743,7 +895,7 @@ class TvSmokeTest {
         val service = controller.get()
         val main = shadowOf(Looper.getMainLooper())
         // Simulate a started receiver without loading JNI. Background expiry exercises stopServer().
-        val server = org.robolectric.util.ReflectionHelpers.getField<
+        val server = ReflectionHelpers.getField<
             kotlinx.coroutines.flow.MutableStateFlow<AirPlayService.ServerState>>(service, "_serverState")
         try {
             server.value = AirPlayService.ServerState.RUNNING
@@ -808,6 +960,8 @@ class TvSmokeTest {
                 service.onVideoSize(1280f, 720f, 1280f, 720f)
                 assertTrue(service.mirroringActive.value)
                 service.onMirrorRunning(false)
+                assertFalse(service.audioOnly.value)
+                assertNull(service.casting.value)
                 service.onConnectionDestroy()
                 assertFalse(service.mirroringActive.value)
                 assertFalse(service.audioOnly.value)
@@ -819,6 +973,8 @@ class TvSmokeTest {
         }
     }
 
+    @Config(sdk = [24, 27, 34])
+    @Suppress("DEPRECATION")
     @Test fun activityCanOpenAndResumeWithoutNativeReceiver() {
         val app = RuntimeEnvironment.getApplication() as Application
         Prefs.AUTO_START.write(app.getSharedPreferences(Prefs.NAME, 0), false)
@@ -828,10 +984,19 @@ class TvSmokeTest {
             val tv = controller.get()
             assertEquals("镜屿投屏预览", tv.getString(R.string.app_name))
             assertFalse(tv.isFinishing)
-            assertTrue(tv.window.decorView.isAttachedToWindow)
-            controller.pause().stop().restart().start().resume().visible()
+            val decor = tv.window.decorView
+            assertTrue(decor.isAttachedToWindow)
+            val bars = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            controller.windowFocusChanged(true)
+            if (android.os.Build.VERSION.SDK_INT < 30) assertEquals(bars, decor.systemUiVisibility and bars)
+            controller.windowFocusChanged(false)
+            controller.pause().stop()
+            // Some TV launchers clear immersive flags while the old window is not visible.
+            if (android.os.Build.VERSION.SDK_INT < 30) decor.systemUiVisibility = decor.systemUiVisibility and bars.inv()
+            controller.restart().start().resume().visible().windowFocusChanged(true)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
             assertFalse(tv.isDestroyed)
+            if (android.os.Build.VERSION.SDK_INT < 30) assertEquals(bars, decor.systemUiVisibility and bars)
         } finally {
             controller.pause().stop().destroy()
         }

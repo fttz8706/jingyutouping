@@ -14,7 +14,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.jqssun.airplay.service.CastSession
@@ -22,7 +21,7 @@ import io.github.jqssun.airplay.service.CastSession
 // Media3 converts milliseconds to microseconds internally.
 internal fun videoPositionMs(seconds: Float): Long? {
     if (!seconds.isFinite() || seconds < 0f) return null
-    return (seconds * 1000.0).toLong().takeIf { it <= Long.MAX_VALUE / 1000L }
+    return (seconds * 1000.0).toLong().takeIf { it <= MAX_MEDIA_MS }
 }
 
 internal fun videoRate(value: Float): Float? = when {
@@ -83,7 +82,19 @@ class AirPlayVideoPlayer(private val context: Context) {
                 if (current != generation.get()) return
             }
             _reportPlaybackInfo()
-            mainHandler.postDelayed(this, REPORT_INTERVAL_MS)
+            scheduleReport(p)
+        }
+    }
+
+    private fun scheduleReport(p: ExoPlayer) {
+        if (p !== player || current != generation.get()) return
+        mainHandler.removeCallbacks(_reportTick)
+        if (p.playbackState == Player.STATE_ENDED) return
+        // A paused, ready player has a stable position. Listener events wake reporting when
+        // the sender, seek bar or remote changes it. Keep watching stalls and retries.
+        if (p.playWhenReady || scrubbing || (recovery?.indicator ?: 0) > 0 ||
+            p.playbackState == Player.STATE_BUFFERING) {
+            mainHandler.postDelayed(_reportTick, REPORT_INTERVAL_MS)
         }
     }
 
@@ -145,9 +156,17 @@ class AirPlayVideoPlayer(private val context: Context) {
             if (state == Player.STATE_READY) recovery?.ready()
             if (state == Player.STATE_ENDED) owner?.let { onEnded?.invoke(it, null) }
         }
-        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            // duration is usually established here (esp. hls): report so the held /play releases
-            _reportPlaybackInfo()
+        override fun onEvents(player: Player, events: Player.Events) {
+            val p = this@AirPlayVideoPlayer.player ?: return
+            if (p !== player || current != generation.get()) return
+            // Report timeline changes immediately so the sender can release a held HLS /play.
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED, Player.EVENT_SKIP_SILENCE_ENABLED_CHANGED,
+                    Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) {
+                _reportPlaybackInfo()
+                scheduleReport(p)
+            }
         }
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
             if (current != generation.get()) return
@@ -169,7 +188,7 @@ class AirPlayVideoPlayer(private val context: Context) {
             owner = session
             recovery = PlaybackRecovery(::later)
             try {
-                val p = ExoPlayer.Builder(context).build()
+                val p = tvPlayer(context)
                 player = p
                 p.addListener(_listener)
                 pendingSurface?.takeIf { it.isValid }?.let { p.setVideoSurface(it) }
@@ -178,7 +197,7 @@ class AirPlayVideoPlayer(private val context: Context) {
                 p.playWhenReady = true
                 p.prepare()
                 onPlaybackInfo?.invoke(PlaybackSnapshot(startPositionMs / 1000f, 0f, 0f, false, true))
-                mainHandler.postDelayed(_reportTick, REPORT_INTERVAL_MS)
+                scheduleReport(p)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Player setup failed: ${e.javaClass.simpleName}")
                 if (epoch == generation.get()) fail(Failure.FORMAT)
@@ -195,7 +214,7 @@ class AirPlayVideoPlayer(private val context: Context) {
     }
 
     fun scrub(positionSeconds: Float) = command { p ->
-        videoPositionMs(positionSeconds)?.let { p.seekTo(it) }
+        videoPositionMs(positionSeconds)?.let { p.seekTo(boundedPositionMs(it, p.duration)) }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -203,6 +222,7 @@ class AirPlayVideoPlayer(private val context: Context) {
         scrubbing = enabled
         bufferWatch.reset()
         p.isScrubbingModeEnabled = enabled
+        scheduleReport(p)
     }
 
     fun setRate(rate: Float) = command { p ->
@@ -230,20 +250,17 @@ class AirPlayVideoPlayer(private val context: Context) {
         player?.volume = gain
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun setSkipSilence(enabled: Boolean) = command { p ->
         p.skipSilenceEnabled = enabled
     }
 
     fun seekBy(deltaMs: Long) = command { p ->
-        var target = (p.currentPosition + deltaMs).coerceAtLeast(0)
-        val duration = p.duration
-        if (duration != C.TIME_UNSET) {
-            target = target.coerceAtMost(duration)
-        }
-        p.seekTo(target)
+        p.seekTo(p.tvPositionMs(offsetMs = deltaMs))
     }
 
     fun setSurface(surface: Surface) = mainHandler.post {
+        if (!surface.isValid) return@post
         pendingSurface = surface
         player?.setVideoSurface(surface)
     }
@@ -267,17 +284,23 @@ class AirPlayVideoPlayer(private val context: Context) {
         bufferWatch.reset()
         recovery?.ready()
         recovery = null
-        player?.let {
-            it.removeListener(_listener)
-            it.release()
-        }
+        val previous = player
         player = null
+        if (previous != null) {
+            try {
+                previous.removeListener(_listener)
+                previous.release()
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Player release failed: ${e.javaClass.simpleName}")
+            }
+        }
         // duration=-1 is the "video finished" sentinel for the playback-info handler
         if (reportStopped) {
             onPlaybackInfo?.invoke(PlaybackSnapshot(0f, -1f, 0f, false, false))
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun _reportPlaybackInfo() {
         val p = player ?: return
         if (current != generation.get()) return
@@ -286,9 +309,9 @@ class AirPlayVideoPlayer(private val context: Context) {
         owner?.let { onBuffering?.invoke(it, p.playWhenReady && !scrubbing &&
             (retry > 0 || p.playbackState == Player.STATE_BUFFERING), p.isPlaying) }
         val durationMs = p.duration
-        val position = p.currentPosition / 1000f
+        val position = p.tvPositionMs(durationMs) / 1000f
         // 0 = live/unknown (TIME_UNSET); a real value only exists for vod
-        val duration = if (durationMs == C.TIME_UNSET) 0f else durationMs / 1000f
+        val duration = durationMs.coerceAtLeast(0L) / 1000f
         val rate = if (p.playWhenReady && p.playbackState == Player.STATE_READY) p.playbackParameters.speed else 0f
         // readyToPlay = the timeline is established, NOT exoplayer's buffering state: for vod that means the duration is known; for live there is no duration so being playable is enough. the sender holds its timeline (and /play) until this, so it must not go true early
         val ready = if (p.isCurrentMediaItemLive) p.playbackState == Player.STATE_READY
@@ -299,7 +322,7 @@ class AirPlayVideoPlayer(private val context: Context) {
                 duration = duration,
                 rate = rate,
                 ready = ready,
-                playWhenReady = p.playWhenReady,
+                playWhenReady = p.playWhenReady && p.playbackState != Player.STATE_ENDED,
                 speed = p.playbackParameters.speed,
                 skipSilence = p.skipSilenceEnabled,
                 buffering = retry > 0 || p.playbackState == Player.STATE_BUFFERING,

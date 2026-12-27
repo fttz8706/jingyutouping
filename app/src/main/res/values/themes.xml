@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AirPlayServer" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="window_ink">#0A1830</color>
+
+    <!-- Some TV firmware reports a normal handheld UI mode. Keep the first frame dark
+         in both modes and let the system remove the launch window as soon as we draw. -->
+    <style name="JingyuWindow" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorBackground">@color/window_ink</item>
+        <item name="android:windowBackground">@color/window_ink</item>
+        <item name="android:statusBarColor">@color/window_ink</item>
+        <item name="android:navigationBarColor">@color/window_ink</item>
+    </style>
+
+    <style name="Theme.AirPlayServer" parent="JingyuWindow">
+        <item name="android:windowBackground">@drawable/launch_window</item>
+    </style>
 </resources>
