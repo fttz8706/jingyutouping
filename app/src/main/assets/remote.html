@@ -42,7 +42,19 @@ h1{font-size:24px;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-w
 .row span{margin-left:auto;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:14px}
 .row svg{width:21px;height:21px;flex:none;fill:none;stroke:#dce6f6;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .row:after{content:"";width:7px;height:7px;border:solid #acbcd0;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
-#picker{margin-bottom:12px}
+#picker,#upcoming{margin-bottom:12px}
+#upcoming{background:#173647;color:var(--teal);padding-block:12px}
+#upcoming button,#shift button{min-height:44px;padding:0 10px;border-radius:12px;background:#ffffff0e}
+#upcoming span{display:block;padding:6px 0;overflow-wrap:anywhere}
+#upNext{color:#fff;font-weight:600;margin-bottom:7px}
+#upNext:empty{display:none}
+#upcoming #now{background:#ffc090;color:#11233b}
+#shift{font-size:14px;display:flex;gap:6px;padding:12px 0;justify-content:space-between}
+#shift button{padding:0 6px}
+#more{margin-top:12px}
+#more .row{gap:10px}
+#more .row span{min-width:0}
+[aria-pressed=true] span{color:var(--teal)}
 #pick:after{transform:rotate(135deg);margin:0 2px 4px}
 #pick[aria-expanded=true]:after{transform:rotate(-45deg);margin:4px 2px 0}
 #list{max-height:42vh;overflow:auto;overscroll-behavior:contain}
@@ -89,6 +101,12 @@ footer{font-size:12px;color:#99acc7;text-align:center;margin-top:22px}
 <p id="tip">请在电视和手机上连接同一家庭网络。</p>
 <button id="reconnect" hidden>重新连接电视</button>
 <section id="controls" hidden>
+<div class="options" id="upcoming" hidden>
+<span role="status" id="remaining"></span>
+<span id="upNext"></span>
+<button data-command="finish">停在这里</button> <button id="now">立即播放</button>
+</div>
+<div id="transport">
 <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="播放位置">
 <div class="time"><span id="current">00:00</span><span id="duration">00:00</span></div>
 <div class="actions">
@@ -104,6 +122,13 @@ footer{font-size:12px;color:#99acc7;text-align:center;margin-top:22px}
 <button class="row" data-command="audio"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6"/></svg>切换音轨<span id="audio"></span></button>
 <button class="row" data-command="subtitle"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h3m4 0h5M6 16h7m3 0h2"/></svg>切换字幕<span id="subtitle"></span></button>
 <button class="row" id="next" data-command="next"><svg viewBox="0 0 24 24"><path d="M5 5l10 7-10 7zM19 5v14"/></svg>下一集<span id="queue"></span></button>
+</div>
+<div class="options" id="more" hidden>
+<button class="row" data-command="speed">播放速度<span id="speed"></span></button>
+<button class="row" id="stopAfter" data-command="stopAfter">本集播完停<span id="stopState"></span></button>
+<button class="row" data-command="repeat">A–B 循环<span id="range"></span></button>
+<div id="shift" hidden><button data-command="earlier">早 0.1 秒</button><button data-command="resetOffset" id="offset" aria-label="重置外挂字幕时间"></button><button data-command="later">晚 0.1 秒</button></div>
+</div>
 </div>
 </section>
 <footer>家庭媒体库　·　返回电视目录后遥控失效</footer>
@@ -179,6 +204,21 @@ function draw(s){
  $('title').textContent=s.title;
  $('status').textContent=s.reconnecting?'正在重新连接 Mac · '+s.reconnecting+'/2':
    !s.playing?'已暂停':s.buffering?'正在缓冲':'正在播放';
+ $('upcoming').hidden=!(s.countdown>0);
+ $('transport').hidden=s.countdown>0;
+ if(s.countdown>0){
+  $('status').textContent='本集已看完';
+  $('remaining').textContent=s.countdown+' 秒后播放下一集';
+  $('upNext').textContent=s.upNext||''
+ }
+ $('more').hidden=!s.speed;
+ $('speed').textContent=s.speed||'';
+ $('stopState').textContent=s.stopAfter?'开':s.autoplay?'关':'未开启连播';
+ $('stopAfter').dataset.command=s.stopAfter?'keepPlaying':'stopAfter';
+ $('stopAfter').setAttribute('aria-pressed',String(!!s.stopAfter));
+ $('range').textContent=s.repeat||'';
+ $('shift').hidden=!s.offset;
+ $('offset').textContent=s.offset||'';
  $('audio').textContent=s.audio;$('subtitle').textContent=s.subtitle;$('next').disabled=!s.next;
  $('queue').textContent=s.next?'':'已是最后一集';$('duration').textContent=clock(s.duration);
  $('seek').disabled=s.duration<=0;
@@ -221,6 +261,7 @@ async function command(cmd){
  finally{busy=false;later(280)}
 }
 document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
+$('now').onclick=()=>command('next');
 $('toggle').onclick=()=>command(movie?.playing?'pause':'play');
 $('seek').oninput=()=>{if(movie){drag=movie.episode;progress(movie.duration*Number($('seek').value)/1000,movie.duration)}};
 $('seek').onchange=()=>{if(movie&&drag===movie.episode)command('seek:'+Math.round(movie.duration*Number($('seek').value)/1000));drag=null};

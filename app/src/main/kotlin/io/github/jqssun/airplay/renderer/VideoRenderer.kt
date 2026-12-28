@@ -15,6 +15,8 @@ class VideoRenderer(ctx: Context) {
     // waiting for input or behind initialization of its rendering context.
     private val displayLock = Any()
     private var pipeline = VideoPipeline()
+    @Volatile internal var firstFrames: FirstFrames? = null
+        private set
     val selector = DecoderSelector(ctx)
     private var avcDecoder: MediaCodecInfo? = null
     private var hevcDecoder: MediaCodecInfo? = null
@@ -96,7 +98,10 @@ class VideoRenderer(ctx: Context) {
     private fun replacePipeline() {
         val retired = synchronized(displayLock) {
             val old = pipeline
-            pipeline = VideoPipeline().also { it.setDisplaySurface(outputSurface) }
+            pipeline = VideoPipeline().also {
+                it.firstFrames = firstFrames
+                it.setDisplaySurface(outputSurface)
+            }
             old
         }
         retired.release()
@@ -128,6 +133,7 @@ class VideoRenderer(ctx: Context) {
         pacing.reset()
         correctionMs = 0
         _resetStats()
+        firstFrames = FirstFrames(SystemClock.elapsedRealtime()).also { pipeline.firstFrames = it }
     }
 
     fun stopSession() = synchronized(lock) {
@@ -146,6 +152,7 @@ class VideoRenderer(ctx: Context) {
 
     private fun _updateStats(size: Int) {
         val now = SystemClock.elapsedRealtime()
+        if (frameCount == 0L) firstFrames?.received(now)
         lastInputMs = now
         val elapsed = now - _lastStatReset
         if (elapsed >= 1000) {
@@ -354,6 +361,7 @@ class VideoRenderer(ctx: Context) {
         var idx = nextOutput(c)
         var budget = 12
         while (idx >= 0) {
+            if (outputFrames == 0L) firstFrames?.decoded(SystemClock.elapsedRealtime())
             outputFrames++
             _recordOutputFrameTime()
             val timed = protect || scheduledOutputBufferRelease

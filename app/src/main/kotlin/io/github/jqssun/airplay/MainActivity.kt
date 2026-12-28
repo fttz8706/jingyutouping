@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
         receiver.hostVisible = false
         // Never stop mid-session, or leave an invisible startup running after the user exits.
         val state = receiver.serverState.value
-        if (!viewModel.pref(Prefs.RUN_IN_BACKGROUND).value && !isChangingConfigurations &&
+        if (!receiver.keepInBackground && !isChangingConfigurations &&
             (state == AirPlayService.ServerState.RUNNING || state == AirPlayService.ServerState.STARTING) &&
             receiver.connectionCount.value == 0) {
             receiver.stopServer()

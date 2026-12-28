@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const launchBrowser = require('./browser.cjs');
-const { readFileSync } = require('node:fs');
+const { copyFileSync,mkdtempSync,rmSync } = require('node:fs');
+const { join } = require('node:path');
 const [base, code] = process.argv[2].split('#');
 const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,body});
 (async function(){
@@ -21,9 +22,10 @@ const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,
   assert.equal((await post('/clear',headers)).status,400);
   assert.equal((await post('/photo',headers,'invalid')).status,400);
   const browser=await launchBrowser();
+  const fixtures=mkdtempSync('build/album-files-');
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-    page.setDefaultTimeout(20000);
+    page.setDefaultTimeout(60000);
     const errors=[];
     page.on('pageerror',err=>errors.push(err.message));
     const expect=async(selector,value)=>page.waitForFunction(([id,v])=>document.querySelector(id).textContent.includes(v),[selector,value]);
@@ -33,8 +35,12 @@ const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,
     assert.equal(page.url(),base+'/');
     await expect('#capacity','40 张');
     await page.screenshot({path:'build/album-empty.png',fullPage:true});
-    const file=readFileSync('app/src/main/res/drawable-nodpi/bay.png');
-    const photos=['a','b','c'].map(name=>({name:name+'.png',mimeType:'image/png',buffer:file}));
+    // Give WebKit actual files, like a camera roll, without repeatedly serializing a 5 MiB picker payload.
+    const photos=['a','b','c'].map(name=>{
+      const path=join(fixtures,name+'.png');
+      copyFileSync('app/src/main/res/drawable-nodpi/bay.png',path);
+      return path;
+    });
     await page.setInputFiles('#files',photos);
     await expect('#message','已发送 3 张');
     const first=await status();
@@ -61,7 +67,14 @@ const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,
     await expect('#position','2 / 3');
     await page.click('#play');
     await expect('#play','自动轮播');
-    assert.equal((await status()).auto,false);
+    const paused=await status();
+    assert.equal(paused.auto,false);
+    // A second 3-second timer can fire between noticing slide 2 and dispatching the pause.
+    // Always position the next shuffle/rotation test on the middle photo.
+    if(paused.index!==1){
+      await page.click(paused.index===2?'[data-act=prev]':'[data-act=next]');
+      await expect('#position','2 / 3');
+    }
     await page.click('[data-act=rotate]');
     await expect('#mode','90°');
     const second=await status();
@@ -128,6 +141,72 @@ const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,
     assert.equal(fresh.count,0);
     assert.equal((await upload(jpeg,fresh.generation)).status,200);
     await clear();
+    // Drafts stay on the sender until confirmation. Check that the cover can be changed and removed.
+    // Sync the generation after the other controller filled and cleared the album.
+    await page.setViewportSize({width:390,height:844});
+    await page.reload();
+    await page.waitForSelector('#prep:enabled');
+    await expect('#capacity','40 张');
+    const pick=page.waitForEvent('filechooser');
+    await page.click('#prep');
+    await (await pick).setFiles(photos);
+    await page.waitForSelector('#drafts figure:nth-child(3)');
+    assert.equal((await status()).count,0);
+    assert.ok(await page.locator('#intro').isHidden());
+    assert.ok(await page.locator('#select').isHidden());
+    assert.equal(await page.locator('#drafts figure').first().getAttribute('data-order'),'封面');
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await page.screenshot({path:'build/album-draft.png',fullPage:true});
+    const cover=await page.locator('#drafts figure:nth-child(3) img').getAttribute('src');
+    await page.locator('#drafts figure:nth-child(3)').getByText('首位').click();
+    assert.equal(await page.locator('#drafts img').first().getAttribute('src'),cover);
+    await page.locator('#drafts figure').first().getByText('移除').click();
+    await page.click('#confirmEdit');
+    await expect('#position','1 / 2');
+    assert.ok(await page.locator('#select').isVisible());
+    await page.click('#clear');
+    await page.waitForSelector('#controls',{state:'hidden'});
+    await page.click('#invite');
+    await page.waitForSelector('#inviteLink');
+    const invitation=await page.inputValue('#inviteLink');
+    const visitor=await browser.newPage({viewport:{width:320,height:640}});
+    visitor.on('pageerror',err=>errors.push(err.message));
+    await visitor.goto(invitation);
+    await visitor.waitForSelector('#select:enabled');
+    await visitor.setInputFiles('#files',photos.slice(0,2));
+    await visitor.waitForSelector('#drafts figure:nth-child(2)');
+    await visitor.click('#confirmEdit');
+    await visitor.getByText('已提交给主人审核 2 张').waitFor();
+    const guest={'x-session':invitation.split('#')[1]};
+    const pending=await status();
+    assert.equal(pending.count,0);
+    assert.equal(pending.pending.length,2);
+    assert.ok(pending.usedBytes>0);
+    const guestView=await (await post('/status',guest)).json();
+    assert.deepEqual(Object.keys(guestView).sort(),['available','generation','guest']);
+    assert.equal((await post('/pair',{'x-code':code})).status,403);
+    assert.ok(await visitor.locator('#controls').isHidden());
+    for(const path of ['/clear','/accept','/reject','/preview','/next','/revoke','/invite'])
+      assert.equal((await post(path,{...guest,'x-pending':String(pending.pending[0])})).status,403);
+    await page.getByText('加入相册').first().waitFor();
+    await page.screenshot({path:'build/album-review.png',fullPage:true});
+    await page.getByText('加入相册').first().click();
+    await expect('#position','1 / 1');
+    await page.getByRole('button',{name:'拒绝',exact:true}).first().click();
+    await page.waitForSelector('#waiting figure',{state:'hidden'});
+    assert.equal((await status()).pending.length,0);
+    assert.equal((await post('/preview',{...headers,'x-pending':String(pending.pending[0])})).status,412);
+    await page.click('#invite');
+    await page.waitForSelector('#inviteLink',{state:'hidden'});
+    assert.equal((await post('/status',guest)).status,401);
+    assert.equal((await status()).count,1);
+    await page.click('#clear');
+    await page.waitForSelector('#controls',{state:'hidden'});
+    await visitor.close();
+    console.log('PASS local draft reorder, confirmation, guest isolation, review, revoke and cleanup');
     const desktop=await browser.newPage({viewport:{width:1400,height:900}});
     await desktop.goto(base+'/');
     await desktop.fill('#pin',code);
@@ -143,5 +222,5 @@ const post = (path, headers, body) => fetch(base + path,{method:'POST', headers,
     assert.equal(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);
     console.log('PASS QR and desktop pairing, upload, capacity, 3/5/10s, rotation, shuffle, loop, single removal, stale targets, stale batches, reload, layouts');
-  } finally {await browser.close()}
+  } finally {await browser.close();rmSync(fixtures,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exitCode=1});

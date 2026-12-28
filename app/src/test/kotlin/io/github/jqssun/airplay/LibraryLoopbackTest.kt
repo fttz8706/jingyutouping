@@ -27,7 +27,16 @@ class LibraryLoopbackTest {
             val captions = library.subtitles(folder, requireNotNull(videos.sidecar(movie)))
             assertTrue(captions?.at(500)?.contains("外挂字幕测试") == true)
             assertTrue(captions?.at(13000)?.contains("向左跳转") == true)
-            assertNull(videos.sidecar(videos.items.last()))
+            val second = videos.items.last()
+            assertNull(videos.sidecar(second))
+            // The original loopback share has no additional SRTs. Newer fixtures include both languages.
+            val extra = videos.sidecars(second)
+            if (extra.isNotEmpty() || System.getenv("JINGYU_FIXTURE_LANGUAGES") == "1") {
+                assertEquals(listOf("en", "zh-Hans"), extra.map { it.language })
+                val selected = extra[extra.preferredFile("zh")]
+                assertEquals("第10集.zh-Hans.srt", selected.entry.name)
+                assertTrue(it.subtitles(folder, selected.entry)?.at(500)?.contains("外挂字幕测试") == true)
+            }
             assertEquals(original.size.toLong(), movie.size)
             library.reader(folder, movie).use { source ->
                 val buf = ByteArray(128 * 1024)
@@ -48,6 +57,7 @@ class LibraryLoopbackTest {
             val stale = movie.copy(modified = movie.modified + 1)
             val error = assertThrows(LibraryFailure::class.java) { library.reader(folder, stale).close() }
             assertTrue(error.hint.contains("变更"))
+            assertEquals(LibraryAction.REFRESH, error.action)
         }
     }
 }

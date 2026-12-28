@@ -158,7 +158,8 @@ internal class MovieRemote(
     companion object {
         const val COMMAND_LIMIT = 6
         private const val READER_WINDOW = 4_000L
-        private val ACTIONS = setOf("play", "pause", "next", "forward", "back", "audio", "subtitle")
+        private val ACTIONS = setOf("play", "pause", "next", "forward", "back", "audio", "subtitle",
+            "speed", "stopAfter", "keepPlaying", "finish", "repeat", "earlier", "later", "resetOffset")
         private val SEEK = Regex("seek:[0-9]{1,10}")
     }
 }

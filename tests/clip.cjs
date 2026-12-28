@@ -46,6 +46,14 @@ const video = {name:'旅行 <山海> 01.MP4',mimeType:'video/mp4',buffer:sample}
     }
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:'build/clip-mobile.png',fullPage:true});
+    assert.equal(await page.locator('#file').evaluate(input=>input.multiple),false);
+    // Force a known duration even on headless WebKit hosts without MP4 codecs.
+    const before=requests.length;
+    await page.evaluate(()=>{window.originalLength=window.readLength;window.readLength=async()=>600.1});
+    await page.setInputFiles('#file',{...video,name:'too-long.mp4',buffer:Buffer.from('duration-only')});
+    await page.getByText(/视频超过 10 分钟/).waitFor();
+    assert.equal(requests.slice(before).filter(u=>u.endsWith('/begin')).length,0);
+    await page.evaluate(()=>{window.readLength=window.originalLength;delete window.originalLength});
     await page.setInputFiles('#file',{...video,name:'test.mp4',buffer:Buffer.from('invalid video')});
     await page.click('#send');
     await page.getByText(/没有识别到/).waitFor();
@@ -119,7 +127,7 @@ const video = {name:'旅行 <山海> 01.MP4',mimeType:'video/mp4',buffer:sample}
     await page.getByText('视频已送达电视').waitFor();
     assert.equal(await page.evaluate(()=>window.finishes),1);
     assert.equal(await page.locator('#percent').textContent(),'100%');
-    assert.ok(requests.every(u=>u.startsWith(base+'/')));
+    assert.ok(requests.every(u=>u.startsWith(base+'/')||u.startsWith('blob:'+base+'/')));
     assert.deepEqual(errors,[]);
     console.log('PASS clip pairing, single sender, layouts, malformed file, reload, in-flight cancel, lost chunk and completion acknowledgements, pause and resume');
   } finally { await browser.close(); }

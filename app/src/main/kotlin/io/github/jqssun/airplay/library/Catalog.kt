@@ -23,7 +23,7 @@ internal data class Folder(val host: String, val components: List<String>) {
     companion object {
         fun parse(host: String, folder: String) = Folder(host.trim(), folder.trim().split('/'))
 
-        private fun isPrivateIp(ip: String): Boolean {
+        fun isPrivateIp(ip: String): Boolean {
             val parts = ip.split('.')
             if (parts.size != 4) return false
             val bytes = parts.map {
@@ -86,6 +86,18 @@ internal class Catalog(entries: List<Entry>, val limited: Boolean = false) {
             ?: captions.singleOrNull { it.name.equals(name, ignoreCase = true) }
     }
 
+    /** Keep the exact-name behavior, then include only recognised, complete language suffixes. */
+    fun sidecars(movie: Entry): List<CaptionFile> {
+        val base = movie.name.substringBeforeLast('.') + "."
+        val tagged = captions.mapNotNull { entry ->
+            val stem = entry.name.substringBeforeLast('.')
+            if (!stem.startsWith(base, ignoreCase = true)) return@mapNotNull null
+            val language = languageTag(stem.substring(base.length)) ?: return@mapNotNull null
+            CaptionFile(entry, language)
+        }.sortedWith(compareBy({ it.language }, { it.entry.name }))
+        return listOfNotNull(sidecar(movie)?.let { CaptionFile(it, null) }) + tagged
+    }
+
     val items = entries.filter { it.directory || it.isVideo }.sortedWith { a, b ->
         if (a.directory != b.directory) b.directory.compareTo(a.directory)
         else episodeOrder(a.name, b.name)
@@ -109,7 +121,10 @@ internal fun clockTime(ms: Long): String {
     else "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)
 }
 
-internal class LibraryFailure(val hint: String, val retryable: Boolean = false) : IOException(hint)
+internal enum class LibraryAction { RETRY, REFRESH, LOGIN }
+internal class LibraryFailure(
+    val hint: String, val retryable: Boolean = false, val action: LibraryAction = LibraryAction.RETRY
+) : IOException(hint)
 
 /** Transient, ordered membership. A refreshed file is only kept if its metadata still matches. */
 internal data class MovieQueue(val entries: List<Entry> = emptyList()) {
@@ -118,6 +133,11 @@ internal data class MovieQueue(val entries: List<Entry> = emptyList()) {
         entry in entries -> MovieQueue(entries - entry)
         entries.size >= MAX -> this
         else -> MovieQueue(entries + entry)
+    }
+
+    fun move(entry: Entry, destination: Int): MovieQueue {
+        if (entry !in entries || destination !in entries.indices) return this
+        return MovieQueue(entries.toMutableList().apply { remove(entry); add(destination, entry) })
     }
 
     fun reconcile(catalog: Catalog): MovieQueue = MovieQueue(entries.filter { it in catalog.items })

@@ -78,7 +78,7 @@ class ClipServer(
             addHeader("Referrer-Policy", "no-referrer")
             addHeader("X-Content-Type-Options", "nosniff")
             addHeader("Content-Security-Policy", "default-src 'none'; connect-src 'self'; " +
-                "style-src 'unsafe-inline'; script-src 'nonce-$nonce'; frame-ancestors 'none'; base-uri 'none'")
+                "style-src 'unsafe-inline'; media-src blob:; script-src 'nonce-$nonce'; frame-ancestors 'none'; base-uri 'none'")
         }
 
     @Synchronized

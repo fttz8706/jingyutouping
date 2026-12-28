@@ -48,6 +48,21 @@ const send = (path,headers={})=>fetch(base+'/'+path,{method:'POST',headers});
     await expect('#audio','英语');
     await page.tap('[data-command=subtitle]');
     await expect('#subtitle','关闭');
+    for(const [cmd,selector,msg] of [['speed','#speed','1.25×'],['stopAfter','#stopState','开'],
+        ['keepPlaying','#stopState','关'],['repeat','#range','A 00:00'],['earlier','#offset','提前'],
+        ['resetOffset','#offset','同步'],['later','#offset','延后']]){
+      await page.tap('[data-command='+cmd+']');
+      await expect(selector,msg);
+    }
+    await page.focus('#seek');
+    await page.keyboard.press('End');
+    await expect('#remaining','8 秒');
+    await expect('#upNext','旅行 & 花絮');
+    assert.ok(await page.isHidden('#transport'));
+    await capture('remote-next');
+    await page.tap('[data-command=finish]');
+    await page.waitForSelector('#transport');
+    await expect('#current','00:00');
     // Lose two status requests, then recover without pairing again or replaying commands.
     let lost=0;
     await page.route('**/state',route=>{
@@ -133,6 +148,6 @@ const send = (path,headers={})=>fetch(base+'/'+path,{method:'POST',headers});
     const revoked=await Promise.all([send('queue',h),send('state',h)]);
     assert.deepEqual(revoked.map(r=>r.status),[410,410]);
     assert.deepEqual(errors,[]);
-    console.log('PASS remote pairing, play/pause, skip, seek, tracks, reload, transient loss, manual reconnect, no replay, SMB status, queue selection, delayed response, episode isolation, revocation and layout');
+    console.log('PASS remote pairing, play/pause, skip, seek, speed, subtitle offset, sleep, repeat, countdown cancel, tracks, reload, transient loss, manual reconnect, no replay, SMB status, queue selection, delayed response, episode isolation, revocation and layout');
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

@@ -41,6 +41,7 @@ internal fun ClipScreen(ip: String, receiver: String, leave: () -> Unit) {
 @Composable
 private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart: () -> Unit) {
     val context = LocalContext.current.applicationContext
+    val gate = LocalQuickGate.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = LocalView.current
     val latestIp by rememberUpdatedState(ip)
@@ -63,11 +64,11 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
             view.keepScreenOn = original
         }
     }
-    LaunchedEffect(Unit) {
+    WhileToolOpen(Unit) {
         val host = latestIp
         if (host.isEmpty()) {
             error = "请先将电视接入局域网，联网后按确认键重试。"
-            return@LaunchedEffect
+            return@WhileToolOpen
         }
         var owner: ClipServer? = null
         try {
@@ -80,6 +81,7 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
                 channel.start(15_000, true)
                 qr(channel.address + "/#" + channel.code)
             }
+            gate?.handOff(io.github.jqssun.airplay.discovery.QuickTask.CLIP, channel.address + "/#" + channel.code)
             server = channel
             val finished = channel.state.filter { it.ready != null }
             val moved = snapshotFlow { latestIp }.filter { it.isNotEmpty() && it != host }
@@ -118,6 +120,17 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
 
     val channel = server
     val state = channel?.state?.collectAsState()?.value ?: ClipState()
+    val checks = LocalCheckHistory.current
+    LaunchedEffect(error, state.error) {
+        if (error != null || !state.error.isNullOrEmpty()) {
+            val issue = when (state.error) {
+                "duration" -> io.github.jqssun.airplay.service.LocalProblem.CLIP_LIMIT
+                "format" -> io.github.jqssun.airplay.service.LocalProblem.FORMAT
+                else -> io.github.jqssun.airplay.service.LocalProblem.CLIP_SEND
+            }
+            checks?.record(io.github.jqssun.airplay.service.Source.CLIP, issue)
+        }
+    }
     val ready = state.ready
     if (ready != null && error == null) {
         ClipPlayback(ready, restart)

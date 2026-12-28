@@ -4,6 +4,7 @@ import android.media.MediaCodecInfo;
 import android.opengl.EGL14;
 import android.view.Surface;
 import io.github.jqssun.airplay.renderer.VideoPipeline;
+import io.github.jqssun.airplay.renderer.FirstFrames;
 import io.github.jqssun.airplay.renderer.VideoRenderer;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -56,14 +57,24 @@ public final class DisplayLoop {
             check(EGL14.makes.get() == current, "context rebound for ordinary frames");
 
             pipeline.setDisplaySurface(null);
+            long start = android.os.SystemClock.elapsedRealtime();
+            FirstFrames frames = new FirstFrames(start);
+            frames.received(start);
+            frames.decoded(start);
+            var timing = VideoPipeline.class.getDeclaredField("firstFrames");
+            timing.setAccessible(true);
+            timing.set(pipeline, frames);
             texture.burst(1);
             until(() -> texture.updates.get() == 22, "hidden source stopped draining");
             check(first.swaps.get() == 21, "frame displayed while hidden");
+            check(frames.getSubmitted() == null, "an offscreen update counted as a submission");
 
             Surface second = new Surface();
             second.failedSwaps = 1;
             pipeline.setDisplaySurface(second);
             until(() -> second.swaps.get() == 1, "reattached window did not repaint");
+            until(() -> frames.getSubmitted() != null, "no first window submission after reattaching");
+            long submitted = frames.getSubmitted();
             check(second.binds.get() == 2, "swap failure left a bad window attached");
             check(pipeline.getInputSurface() == input, "decoder input replaced during display change");
 
@@ -77,6 +88,7 @@ public final class DisplayLoop {
             pipeline.setDisplaySurface(third);
             until(() -> third.swaps.get() == 1, "new valid display never recovered");
             check(!pipeline.getFailed(), "recoverable window problem killed the decoder");
+            check(frames.getSubmitted() == submitted, "window replacement overwrote the first submission");
         } finally { pipeline.release(); }
         until(() -> texture.released && !input.isValid(), "decoder surface leaked");
         until(() -> !texture.owner.isAlive(), "GL owner thread did not finish");

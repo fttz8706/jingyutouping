@@ -436,7 +436,9 @@ fun MainScreen(
                     dialogOpen = actions || pin != null)
             }
         }
-        else -> Harbor(viewModel, onLocalNetwork)
+        else -> CompositionLocalProvider(LocalCheckHistory provides viewModel.localChecks) {
+            Harbor(viewModel, onLocalNetwork)
+        }
     }
 }
 

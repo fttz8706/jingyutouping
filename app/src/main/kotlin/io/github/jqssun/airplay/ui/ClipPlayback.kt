@@ -4,6 +4,7 @@ package io.github.jqssun.airplay.ui
 import android.net.Uri
 import android.view.KeyEvent as Remote
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -33,6 +34,8 @@ import androidx.media3.ui.PlayerView
 import io.github.jqssun.airplay.clip.ClipServer
 import io.github.jqssun.airplay.library.clockTime
 import java.io.File
+import io.github.jqssun.airplay.service.LocalProblem
+import io.github.jqssun.airplay.service.Source
 import kotlinx.coroutines.delay
 
 /** The only data source here is the local file delivered by ClipServer. */
@@ -42,7 +45,21 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    var failure by remember { mutableStateOf(false) }
+    LeaveWhenHidden { player?.pause() }
+    val history = LocalCheckHistory.current
+    var problem by remember { mutableStateOf<LocalProblem?>(null) }
+    val failure = problem != null
+    var conversionHelp by remember(problem) { mutableStateOf(false) }
+    BackHandler(conversionHelp) { conversionHelp = false }
+    var format by remember { mutableStateOf("") }
+    var alternative by remember { mutableStateOf<MovieTrack?>(null) }
+    var retryAudio by remember { mutableStateOf<MovieTrack?>(null) }
+    var retryPosition by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(problem) {
+        val issue = problem ?: return@LaunchedEffect
+        history?.record(Source.CLIP, issue)
+        format = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { inspectVideo(file) }
+    }
     var position by remember { mutableLongStateOf(0) }
     var duration by remember { mutableLongStateOf(0) }
     var playing by remember { mutableStateOf(false) }
@@ -59,8 +76,15 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
         }
     }
     if (!failure) DisposableEffect(file) {
+        var tracks = Tracks.EMPTY
         val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { failure = true }
+            override fun onTracksChanged(updated: Tracks) { tracks = updated }
+            override fun onPlayerError(error: PlaybackException) {
+                val issue = LocalProblem.playback(error)
+                if (issue == LocalProblem.AUDIO) alternative = alternativeAudio(tracks)
+                retryPosition = player?.tvPositionMs() ?: position
+                problem = issue
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 ended = playbackState == Player.STATE_ENDED
@@ -69,7 +93,8 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
                     if (!p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) ||
                         p.duration > ClipServer.MAX_SECONDS * 1000L) {
                         p.pause()
-                        failure = true
+                        problem = if (p.duration > ClipServer.MAX_SECONDS * 1000L) LocalProblem.CLIP_LIMIT
+                            else LocalProblem.VIDEO
                     }
                 }
             }
@@ -86,12 +111,13 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
             player = p
             p.addListener(listener)
             p.setAudioAttributes(AudioAttributes.DEFAULT, true)
+            retryAudio?.let { p.selectMovieTrack(C.TRACK_TYPE_AUDIO, it) }
             p.setMediaSource(ProgressiveMediaSource.Factory(FileDataSource.Factory())
-                .createMediaSource(MediaItem.fromUri(Uri.fromFile(file))))
+                .createMediaSource(MediaItem.fromUri(Uri.fromFile(file))), retryPosition)
             p.prepare()
             p.play()
         } catch (_: RuntimeException) {
-            failure = true
+            problem = LocalProblem.OTHER
         }
         onDispose {
             owner?.let { it.removeListener(listener); it.release() }
@@ -112,8 +138,21 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
         .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             val key = event.nativeKeyEvent.keyCode
+            if (failure && (key == Remote.KEYCODE_DPAD_RIGHT || key == Remote.KEYCODE_DPAD_LEFT)) {
+                conversionHelp = key == Remote.KEYCODE_DPAD_RIGHT
+                return@onPreviewKeyEvent true
+            }
             if (key == Remote.KEYCODE_DPAD_UP) {
                 if (event.nativeKeyEvent.repeatCount == 0) restart()
+                return@onPreviewKeyEvent true
+            }
+            if (failure && !conversionHelp && alternative != null && (key == Remote.KEYCODE_DPAD_CENTER || key == Remote.KEYCODE_ENTER)) {
+                if (event.nativeKeyEvent.repeatCount == 0) {
+                    retryAudio = alternative
+                    alternative = null
+                    problem = null
+                    buffering = true
+                }
                 return@onPreviewKeyEvent true
             }
             val p = player ?: return@onPreviewKeyEvent false
@@ -136,10 +175,21 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
             input++
             true
         }.focusable(), contentAlignment = Alignment.Center) {
-        if (failure) {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (failure && conversionHelp) {
+            Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("在 Mac 上转换视频", fontSize = 28.sp, color = Color.White)
+                Note("1. 用 QuickTime 播放器打开自己的原片，选「文件」→「导出为」。")
+                Note("2. 选择 720p，或选 1080p 并在可用时选择「兼容性更好」的 H.264。另存一份，保留原片。")
+                Note("3. 确认导出文件不超过 10 分钟和 256 MiB，再重新配对发送。")
+                Note("左键或返回键收起说明    ·    上键换片")
+            }
+        } else if (failure) {
+            Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text("电视无法播放这段视频", fontSize = 28.sp, color = Color.White)
-                Note("请尝试普通 H.264 / AAC 的 MP4 文件。按上键重新配对，返回退出。")
+                if (format.isNotBlank()) Note(format)
+                Note(problem?.hint.orEmpty())
+                alternative?.let { Note("按确认改用兼容音轨  ·  ${it.name}") }
+                Note("上键换片并重新配对    ·    右键查看 Mac 转换方法    ·    返回退出")
             }
         } else {
             AndroidView(factory = { ctx -> PlayerView(ctx).apply {
@@ -164,4 +214,27 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
             }
         }
     }
+}
+
+/** Inspect only an already uploaded file after an error. Container metadata is not proof of playability. */
+private fun inspectVideo(file: File): String {
+    val extractor = android.media.MediaExtractor()
+    return try {
+        extractor.setDataSource(file.absolutePath)
+        val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+        val formats = (0 until minOf(extractor.trackCount, 12)).mapNotNull { index ->
+            val track = extractor.getTrackFormat(index)
+            val mime = track.getString(android.media.MediaFormat.KEY_MIME) ?: return@mapNotNull null
+            if (!mime.startsWith("video/") && !mime.startsWith("audio/")) return@mapNotNull null
+            val label = when (mime) {
+                "video/avc" -> "H.264"
+                "video/hevc" -> "HEVC"
+                "audio/mp4a-latm" -> "AAC"
+                else -> mime.filter { it.isLetterOrDigit() || it in "/-." }.take(25)
+            }
+            if (decoders.findDecoderForFormat(track) == null) "$label（未找到解码器）" else label
+        }
+        formats.distinct().take(4).joinToString("  ·  ")
+    } catch (_: Exception) { "" }
+    finally { extractor.release() }
 }

@@ -3,12 +3,15 @@ package io.github.jqssun.airplay.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +20,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +43,9 @@ private fun ShelfHeading(title: String, detail: String) {
 internal fun SavedFolders(
     folders: List<Folder>, save: (List<Folder>) -> Unit, close: () -> Unit, use: (Folder?) -> Unit
 ) {
+    val context = LocalContext.current
+    val store = remember { LibraryStore(context.applicationContext) }
+    var alias by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Folder?>(null) }
     var selected by remember { mutableIntStateOf(0) }
     var confirm by remember { mutableStateOf(false) }
@@ -48,10 +55,14 @@ internal fun SavedFolders(
     val list = rememberLazyListState()
     fun back() {
         confirm = false
-        if (current == null) close() else editing = null
+        when {
+            alias != null -> alias = null
+            current == null -> close()
+            else -> editing = null
+        }
     }
     BackHandler { back() }
-    LaunchedEffect(current, folders) {
+    LaunchedEffect(current, folders, alias != null) {
         if (current == null && folders.isNotEmpty()) list.scrollToItem(index)
         first.requestFocusUntilLanded()
     }
@@ -65,22 +76,37 @@ internal fun SavedFolders(
                     .thenIf(folders.isEmpty()) { focusRequester(first) }) { use(null) }
                 CastButton("返回登录页", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth(), onClick = close)
             } else {
-                Note("移除收藏只会删除电视保存的地址和路径。Mac 上的文件与观看进度都会保留。")
+                Note("移除收藏会删除保存的别名、地址和路径。Mac 上的文件与观看进度都会保留。")
             }
         }
         if (current == null) {
             LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 itemsIndexed(folders, key = { _, f -> "${f.host}/${f.label}" }) { i, folder ->
-                    CastButton(folder.label, Icons.Rounded.Star,
+                    val title = store.alias(folder)
+                    CastButton(title ?: folder.label, Icons.Rounded.Star,
                         Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(first) },
-                        detail = folder.host, trailing = if (i == 0) "默认" else null) {
+                        detail = if (title == null) folder.host else "${folder.host} / ${folder.label}",
+                        trailing = if (i == 0) "默认" else null) {
                         selected = i
                         editing = folder
                     }
                 }
             }
+        } else if (alias != null) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Note("${current.host}  /  ${current.label}")
+                OutlinedTextField(alias.orEmpty(), { value ->
+                    if (value.length <= 32 && value.none { it.isISOControl() }) alias = value
+                }, Modifier.fillMaxWidth().focusRequester(first), singleLine = true,
+                    label = { Text("目录别名，留空恢复原名") })
+                CastButton("保存别名", Icons.Rounded.Star, Modifier.fillMaxWidth()) {
+                    if (current in store.favorites) store.rename(current, alias.orEmpty())
+                    back()
+                }
+                CastButton("取消", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth(), onClick = ::back)
+            }
         } else {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Text(current.label, fontSize = 22.sp, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Note(current.host)
                 CastButton("使用此目录", Icons.Rounded.Lan, Modifier.fillMaxWidth().focusRequester(first)) {
@@ -97,6 +123,10 @@ internal fun SavedFolders(
                         save(folders - current)
                         back()
                     }
+                }
+                CastButton("设置别名", Icons.Rounded.Tune, Modifier.fillMaxWidth(), detail = store.alias(current)) {
+                    confirm = false
+                    alias = store.alias(current).orEmpty()
                 }
                 CastButton("返回收藏目录", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth(), onClick = ::back)
             }
@@ -149,7 +179,7 @@ internal fun RecentBrowser(
                 }
                 confirmAll = !confirmAll
             }
-            if (confirmAll) Note("将清除这台电视所有共享和账户的进度。按返回键取消。")
+            if (confirmAll) Note("将清除所有共享和账户的进度与已看标记。按返回键取消。")
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (catalog.limited) "目录过大，只显示已读取影片的进度" else

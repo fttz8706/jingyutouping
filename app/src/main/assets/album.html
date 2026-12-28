@@ -55,6 +55,29 @@ input::placeholder{font-size:17px;letter-spacing:2px;color:#b3c6e1}
 #message{margin:8px 0 14px;color:var(--apricot);text-align:center;font-size:14px}
 #message:empty{margin-top:18px}
 footer{color:#98afc9;font-size:12px;line-height:1.8;text-align:center}
+#prep,#invite,#review{margin:12px 0}
+#prep{color:var(--apricot)}
+#drafts,#waiting{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))}
+figure{margin:0;padding:8px;background:#ffffff09;border-radius:15px}
+figure img{width:100%;height:148px;object-fit:contain;background:#071123;border-radius:10px}
+figure .row{margin-top:6px;gap:5px}
+figure .row button{font-size:13px;min-height:42px;padding:0 3px;border-radius:8px}
+#inviteLink{letter-spacing:0;font-size:14px;height:48px;text-align:left;padding-inline:14px}
+#host p,#editor p,#guest{margin:8px 0 14px;font-size:14px}
+#album.editing #intro,#album.editing #select{display:none}
+#editor>.row{position:sticky;bottom:0;z-index:1;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:#0b182cfa}
+#drafts{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#drafts figure{position:relative;min-width:0;align-self:start}
+#drafts figure:first-child{box-shadow:inset 0 0 0 1px var(--apricot)}
+#drafts figure:before{content:attr(data-order);position:absolute;left:13px;top:13px;border-radius:12px;background:#07152ae6;padding:3px 9px;color:white;font-size:12px}
+#drafts figure:first-child:before{background:var(--apricot);color:#091b34}
+#drafts img{height:clamp(92px,30vw,142px);display:block}
+#drafts .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#drafts .row button{min-height:42px;font-size:13px}
+#drafts .row button:only-child{grid-column:1/-1}
+#copyInvite{font-size:14px;color:var(--apricot);min-height:44px;margin:8px 0 15px}
+#invite,#cancelEdit{color:var(--soft)}
+#guest{color:var(--apricot)}
 [hidden]{display:none!important}
 @media(max-width:370px){main{padding-left:14px;padding-right:14px}.duration button{width:42px}.settings{padding:0 12px}.filled #select{padding-left:13px;gap:12px}.filled #select svg{width:44px}#capacity{font-size:12px}.row button{font-size:14px}.brand{font-size:16px}.row{gap:7px}}
 @media(max-height:750px){header{margin-bottom:16px}main{padding-top:calc(14px + env(safe-area-inset-top))}h1{font-size:25px}.summary{margin-top:14px}.setting{min-height:54px}.settings{margin-top:14px}.filled #select{height:75px}}
@@ -75,11 +98,27 @@ footer{color:#98afc9;font-size:12px;line-height:1.8;text-align:center}
 <section id="album" hidden>
 <h1>照片轮播</h1>
 <p id="intro">选择多张照片，或直接拖到这里。第一张会立即出现在电视上。</p>
+<p id="guest" hidden>访客投稿。主人可在手机上预览、接收或拒绝。确认接收后才会加入电视相册。</p>
 <input type="file" accept="image/*" multiple hidden id="files">
 <button id="select">
 <svg viewBox="0 0 104 86" aria-hidden="true"><g transform="rotate(-12 50 45)"><rect x="12" y="9" width="75" height="59" rx="8" fill="#8aa9d9"/></g><g transform="rotate(7 58 46)"><rect x="22" y="13" width="75" height="59" rx="8" fill="#fff8f1"/><rect x="27" y="18" width="65" height="49" rx="5" fill="#ffceb0"/><circle cx="73" cy="33" r="8" fill="#fff9df"/><path d="M27 57L47 33L77 67H31Q27 67 27 62Z" fill="#658fc1"/><path d="M37 67L65 43L92 59V62Q92 67 87 67Z" fill="#244977"/></g><circle cx="87" cy="67" r="15" fill="#fff"/><path d="M80 67H94M87 60V74" stroke="#162d50" stroke-width="2.5" stroke-linecap="round"/></svg>
 <span><span id="pickLabel">选择照片</span><span id="capacity"></span></span>
 </button>
+<button id="prep">先在手机整理，再发送</button>
+<section id="editor" hidden>
+<p id="draftHint"></p>
+<div id="drafts"></div>
+<div class="row"><button id="cancelEdit">取消</button><button class="primary" id="confirmEdit">确认发送</button></div>
+</section>
+<section id="host">
+<button id="invite">邀请访客投稿</button>
+<div id="review" hidden>
+<p>受邀者仅可提交。所有已配对的主人均可审核。邀请有效期 10 分钟，结束后清空待审照片。复制下方链接给同一家庭网络的访客。</p>
+<input type="text" id="inviteLink" aria-label="访客邀请链接" readonly>
+<button id="copyInvite">复制邀请链接</button>
+<div id="waiting"></div>
+</div>
+</section>
 <div id="controls" hidden>
 <div class="summary"><span id="position"></span><span id="mode"></span></div>
 <div class="row">
@@ -119,7 +158,7 @@ function session(value){
   try{if(value)sessionStorage.setItem(storageKey,value);else sessionStorage.removeItem(storageKey)}catch{}
   el('pair').hidden=!!key;
   el('album').hidden=!key;
-  if(!key){state=null;clearTimeout(timer)}
+  if(!key){state=null;clearTimeout(timer);clearDrafts();clearWaiting();el('inviteLink').value=''}
   connection(key?'已连接':'未配对')
 }
 function connection(label){
@@ -128,18 +167,47 @@ function connection(label){
 }
 function enable(){
   const empty=!state||state.count===0;
-  el('select').disabled=busy||!state||state.count===state.limit||state.usedBytes===state.maxBytes;
-  el('pickLabel').textContent=sending?'正在发送…':empty?'选择照片':state.count===state.limit?'已达照片上限':'继续添加照片';
+  const space=state?Math.max(0,remaining()-drafts.length):0;
+  el('album').classList.toggle('editing',drafts.length>0);
+  el('prep').disabled=busy||!space;
+  el('prep').hidden=!!state?.guest&&!drafts.length;
+  el('prep').textContent=drafts.length?(space?'继续选照片 · 还可选 '+space+' 张':'已选满本批数量'):'先在手机整理，再发送';
+  el('confirmEdit').textContent=sending?'正在发送…':state?.guest?'提交审核':'确认发送';
+  if(drafts.length)el('draftHint').textContent=state&&drafts.length>remaining()&&!sending?
+    '相册剩余数量有变化，请移除 '+(drafts.length-remaining())+' 张再发送。':
+    '已选 '+drafts.length+' 张。首位是本批封面，确认前仅在本机预览。';
+  el('invite').disabled=busy||!state;
+  el('confirmEdit').disabled=busy||!drafts.length||drafts.length>remaining();
+  el('cancelEdit').disabled=busy;
+  for(const b of document.querySelectorAll('figure button'))b.disabled=busy;
+  el('select').disabled=busy||!state||!remaining();
+  el('pickLabel').textContent=sending?'正在发送…':state?.guest?'选择投稿照片':empty?'选择照片':state.count===state.limit?'已达照片上限':'继续添加照片';
   for(const button of document.querySelectorAll('[data-act]')){
     button.disabled=busy||empty||(state.count<2&&['play','pause','prev','next'].includes(button.dataset.act))
   }
 }
 function render(s){
+  if(state&&state.generation!==s.generation)clearDrafts();
   state=s;
+  el('host').hidden=!!s.guest;
+  el('guest').hidden=!s.guest;
+  el('intro').hidden=!!s.guest;
+  el('controls').hidden=!!s.guest||!s.count;
+  if(s.guest){
+    el('capacity').textContent='还可提交 '+s.available+' 张';
+    enable();connection('已连接');return
+  }
+  el('review').hidden=!s.invitation;
+  el('invite').textContent=s.invitation?'结束投稿并清空待审':'邀请访客投稿';
+  const link=s.invitation?location.origin+'/#'+s.invitation:'';
+  if(el('inviteLink').value!==link){
+    el('inviteLink').value=link;el('copyInvite').textContent='复制邀请链接'
+  }
+  review(s.pending||[]);
   el('album').classList.toggle('filled',s.count>0);
   el('controls').hidden=!s.count;
   const free=((s.maxBytes-s.usedBytes)/1048576).toFixed(1);
-  el('capacity').textContent='还可添加 '+(s.limit-s.count)+' 张 · 剩余 '+free+' MiB';
+  el('capacity').textContent='还可添加 '+remaining()+' 张 · 剩余 '+free+' MiB';
   el('position').textContent=s.count?(s.index+1)+' / '+s.count:'';
   el('mode').textContent=(s.shuffled?'随机':'顺序')+' · '+(s.auto?'每 '+s.seconds+' 秒':'已暂停')+(s.rotation?' · '+s.rotation+'°':'');
   el('playLabel').textContent=s.auto?'暂停轮播':'自动轮播';
@@ -166,6 +234,7 @@ async function request(action,body,pin,headers={}){
       const msg={401:'会话已结束，请重新扫码。',403:'配对码有误，请核对电视上的数字。',409:'相册容量不足，请移除部分照片后再发送。',410:'电视已退出相册，请重新扫码。',412:'电视相册已变化，请核对当前照片后重试。',413:'照片太大，请尝试另一张。',415:'无法显示这张照片，请转为 JPEG。',429:'请稍等 30 秒再配对。',503:'电视正在接收照片，请稍后再试。'};
       throw new Error(msg[res.status]||'传送失败，请稍后重试。');
     }
+    if(action==='preview')return await res.blob();
     return action==='pair'?await res.text():await res.json();
   }catch(err){
     if(err.name==='TypeError'||err.name==='AbortError')throw new Error('无法连接，请检查网络并确认电视仍在照片轮播页面。');
@@ -216,12 +285,94 @@ for(const button of document.querySelectorAll('[data-act]')){
     finally{busy=false;enable();if(syncSoon)sync();else later()}
   }
 }
-async function shrink(file){
+function remaining(){
+  return !state?0:state.guest?state.available:state.usedBytes>=state.maxBytes?0:state.limit-state.count-(state.pending?.length||0)
+}
+let drafts=[],arrange=false;
+const pending=new Map();
+function clearWaiting(){
+  for(const item of pending.values())if(item.url)URL.revokeObjectURL(item.url);
+  pending.clear();el('waiting').replaceChildren()
+}
+function clearDrafts(){
+  drafts.forEach(item=>URL.revokeObjectURL(item.url));drafts=[];arrange=false;
+  el('editor').hidden=true;el('drafts').replaceChildren();enable()
+}
+function tile(parent,text){
+  const box=document.createElement('figure'),img=document.createElement('img'),bar=document.createElement('div');
+  img.alt=text;bar.className='row';box.append(img,bar);parent.append(box);
+  return {box,img,add:(title,run)=>{const b=document.createElement('button');b.textContent=title;b.onclick=()=>{if(!busy)run()};bar.append(b)}}
+}
+function display(){
+  el('drafts').replaceChildren();el('editor').hidden=false;
+  drafts.forEach((photo,i)=>{
+    const t=tile(el('drafts'),'第 '+(i+1)+' 张');
+    t.box.dataset.order=i?String(i+1):'封面';t.img.src=photo.url;
+    if(i)t.add('首位',()=>{drafts.splice(i,1);drafts.unshift(photo);display()});
+    if(i)t.add('前移',()=>{[drafts[i-1],drafts[i]]=[photo,drafts[i-1]];display()});
+    if(i<drafts.length-1)t.add('后移',()=>{[drafts[i],drafts[i+1]]=[drafts[i+1],photo];display()});
+    t.add('移除',()=>{URL.revokeObjectURL(photo.url);drafts.splice(i,1);if(drafts.length)display();else clearDrafts()})
+  });enable()
+}
+async function prepare(files){
+  if(!key||busy||!files.length||!state)return;
+  const available=remaining()-drafts.length;
+  if(available<=0)return say('已达到剩余容量。');
+  busy=true;version++;enable();
+  let lost=0;
+  try{
+    for(const file of files.slice(0,available)){
+      try{const thumb=await shrink(file,320);drafts.push({file,url:URL.createObjectURL(thumb)})}
+      catch{lost++}
+    }
+    if(drafts.length)display();
+    say(lost||files.length>available?'部分照片无法读取或超过剩余数量，请核对预览。':'')
+  }finally{busy=false;enable();sync()}
+}
+async function manage(action,id){
+  if(!key||busy||!state||state.guest)return;
+  busy=true;version++;enable();
+  try{
+    render(await request(action,null,null,id?{'X-Pending':id}:{}));say('')
+  }catch(e){say(e.message)}
+  finally{busy=false;enable();sync()}
+}
+function review(ids){
+  for(const [id,item] of pending)if(!ids.includes(id)){
+    if(item.url)URL.revokeObjectURL(item.url);item.box.remove();pending.delete(id)
+  }
+  for(const id of ids)if(!pending.has(id)){
+    const item=tile(el('waiting'),'待审核照片');pending.set(id,item);
+    request('preview',null,null,{'X-Pending':id}).then(blob=>{
+      if(pending.get(id)!==item)return;
+      item.url=URL.createObjectURL(blob);item.img.src=item.url;
+      item.add('加入相册',()=>manage('accept',id));item.add('拒绝',()=>manage('reject',id))
+    }).catch(()=>{if(pending.get(id)===item){pending.delete(id);item.box.remove()}})
+  }
+}
+el('inviteLink').onclick=e=>e.target.select();
+el('copyInvite').onclick=async()=>{
+  const box=el('inviteLink'),link=box.value;
+  if(!link)return;
+  box.focus();box.select();box.setSelectionRange(0,link.length);
+  try{
+    if(navigator.clipboard)await navigator.clipboard.writeText(link);
+    else if(!document.execCommand('copy'))throw Error();
+    el('copyInvite').textContent='已复制邀请链接'
+  }catch{el('copyInvite').textContent='已选中，请长按复制'}
+};
+el('invite').onclick=()=>{
+  if(state?.invitation&&!confirm('结束访客投稿？尚未审核的照片将被清空。'))return;
+  manage(state?.invitation?'revoke':'invite')
+};
+el('cancelEdit').onclick=()=>{clearDrafts();enable();say('')};
+el('confirmEdit').onclick=()=>send(drafts.map(item=>item.file),true);
+async function shrink(file,edge=1920){
   const url=URL.createObjectURL(file),img=new Image(),canvas=document.createElement('canvas');
   try{
     await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('无法读取，请换用 JPEG 或 PNG 照片。'));img.src=url});
     const w=img.naturalWidth,h=img.naturalHeight;
-    const scale=Math.min(1,1920/Math.max(w,h),Math.sqrt(2073600/(w*h)));
+    const scale=Math.min(1,edge/Math.max(w,h),Math.sqrt(2073600/(w*h)));
     canvas.width=Math.max(1,Math.floor(w*scale));canvas.height=Math.max(1,Math.floor(h*scale));
     const c=canvas.getContext('2d');
     c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);
@@ -233,28 +384,37 @@ async function shrink(file){
     throw new Error('照片过大，请先缩小尺寸。');
   }finally{URL.revokeObjectURL(url);canvas.width=canvas.height=1}
 }
-async function send(files){
+async function send(files,edited=false){
   if(!key||!state||!files.length||busy)return;
   const batch=state.generation;
   busy=sending=true;++version;enable();
   let sent=0,skipped=0;
   try{
     for(const file of files){
-      if(state.count>=state.limit)throw new Error('已达到 '+state.limit+' 张上限，请先移除部分照片。');
+      if(!remaining())throw new Error('已达上限，请等待审核或移除部分照片。');
       say('正在发送 '+(sent+skipped+1)+' / '+files.length+'，请保持页面打开');
       let blob;
       try{blob=await shrink(file)}catch(e){if(files.length===1)throw e;skipped++;continue}
       render(await request('photo',blob,null,{'X-Album':batch}));sent++;
     }
-    say('已发送 '+sent+' 张'+(skipped?'，跳过 '+skipped+' 张无法读取的照片':''));
+    say((state.guest?'已提交给主人审核 ':'已发送 ')+sent+' 张'+(skipped?'，跳过 '+skipped+' 张无法读取的照片':''));
   }catch(e){say((sent?'已发送 '+sent+' 张。':'')+e.message)}
-  finally{busy=sending=false;enable();sync()}
+  finally{
+    if(edited){
+      drafts.splice(0,sent+skipped).forEach(item=>URL.revokeObjectURL(item.url));
+      if(drafts.length)display();else clearDrafts()
+    }
+    busy=sending=false;enable();sync()
+  }
 }
-el('select').onclick=()=>el('files').click();
-el('files').onchange=e=>{const list=Array.from(e.target.files);e.target.value='';send(list)};
+function choose(list){return arrange||drafts.length||state?.guest?prepare(list):send(list)}
+el('select').onclick=()=>{arrange=!!drafts.length;el('files').click()};
+el('prep').onclick=()=>{arrange=true;el('files').click()};
+el('files').onchange=e=>{const list=Array.from(e.target.files);e.target.value='';choose(list)};
 document.ondragover=e=>e.preventDefault();
-document.ondrop=e=>{e.preventDefault();send(Array.from(e.dataTransfer.files))};
+document.ondrop=e=>{e.preventDefault();choose(Array.from(e.dataTransfer.files))};
 if(/^\d{6}$/.test(code))pair(code);
+else if(/^guest-[0-9a-f-]{36}$/.test(code)){session(code);enable();sync()}
 else{
   try{const saved=sessionStorage.getItem(storageKey);if(saved){session(saved);enable();sync()}}catch{}
 }

@@ -11,46 +11,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import io.github.jqssun.airplay.discovery.LinkProbe
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.*
 
 @Composable
 fun LinkCheck(ip: String, leave: () -> Unit) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val gate = LocalQuickGate.current
     val context = LocalContext.current.applicationContext
     var bitmap by remember(ip) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(ip) { mutableStateOf(false) }
     var reached by remember(ip) { mutableStateOf(false) }
-    LaunchedEffect(ip, lifecycle) {
-        if (ip.isEmpty()) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var server: LinkProbe? = null
-            failed = false
-            reached = false
-            try {
-                val page = withContext(Dispatchers.IO) {
-                    context.assets.open("diagnostics.html").bufferedReader().use { it.readText() }
-                }
-                val channel = LinkProbe(ip, page)
-                server = channel
-                bitmap = withContext(Dispatchers.IO) {
-                    channel.start(5000, true)
-                    qr(channel.address)
-                }
-                withTimeoutOrNull(120_000) { channel.reachable.collect { reached = it } }
-                leave()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                failed = true
-            } finally {
-                bitmap = null
-                withContext(NonCancellable + Dispatchers.IO) { server?.stop() }
+    LeaveWhenHidden(leave)
+    WhileToolOpen(ip) {
+        if (ip.isEmpty()) return@WhileToolOpen
+        var server: LinkProbe? = null
+        failed = false
+        reached = false
+        try {
+            val page = withContext(Dispatchers.IO) {
+                context.assets.open("diagnostics.html").bufferedReader().use { it.readText() }
             }
+            val channel = LinkProbe(ip, page)
+            server = channel
+            bitmap = withContext(Dispatchers.IO) {
+                channel.start(5000, true)
+                qr(channel.address)
+            }
+            gate?.handOff(io.github.jqssun.airplay.discovery.QuickTask.CHECK, channel.address)
+            withTimeoutOrNull(120_000) { channel.reachable.collect { reached = it } }
+            leave()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            server?.retire()
+            bitmap = null
+            withContext(NonCancellable + Dispatchers.IO) { server?.stop() }
         }
     }
     Bay()
@@ -65,8 +63,8 @@ fun LinkCheck(ip: String, leave: () -> Unit) {
             }, color = Color.White, fontSize = 32.sp)
             Note(when {
                 failed -> "请检查网络和本地网络权限，返回后重新测试。"
-                reached -> "在手机上点「开始检测」，查看局域网请求用时和传输速度。若投屏列表里没有电视，请返回并刷新设备广播。"
-                else -> "请在同一家庭网络中测试。若网页打不开，请检查手机是否使用访客网络，以及设备之间是否允许互访。"
+                reached -> "在手机上点「开始检测」，再点「反向检测」测手机发往电视的速度。若投屏列表里没有电视，请返回并刷新设备广播。"
+                else -> "请让手机和电视连接同一家庭网络。网页打不开时，请核对浏览器的本地网络权限、VPN、访客网络和设备隔离设置。"
             })
             Note("仅测试本地连接，不会开始投屏。按返回键退出，两分钟后自动关闭。")
         }

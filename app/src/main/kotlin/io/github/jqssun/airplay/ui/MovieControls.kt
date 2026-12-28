@@ -4,6 +4,8 @@ package io.github.jqssun.airplay.ui
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -17,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -47,12 +50,12 @@ internal fun rememberMovieRemote(ip: String): RemoteLink {
     val link = remember(ip) { RemoteLink() }
     val context = LocalContext.current.applicationContext
     DisposableEffect(link) { onDispose { link.disable() } }
-    LaunchedEffect(link, link.enabled) {
-        if (!link.enabled) return@LaunchedEffect
+    WhileToolOpen(link, link.enabled) {
+        if (!link.enabled) return@WhileToolOpen
         if (ip.isEmpty()) {
             link.issue = "请检查电视网络"
             link.disable()
-            return@LaunchedEffect
+            return@WhileToolOpen
         }
         var active: MovieRemote? = null
         try {
@@ -88,6 +91,7 @@ internal fun rememberMovieRemote(ip: String): RemoteLink {
 }
 
 internal data class MovieTrack(val group: Tracks.Group, val index: Int, val name: String) {
+    val language get() = io.github.jqssun.airplay.library.languageTag(group.getTrackFormat(index).language)
     val selected get() = group.isTrackSelected(index)
 }
 
@@ -115,6 +119,14 @@ internal fun Player.selectMovieTrack(type: Int, track: MovieTrack?) {
 
 internal enum class CaptionMode { AUTO, OFF, FILE, EMBEDDED }
 
+/** Retry only within this file and only when the player actually reported a supported alternative. */
+internal fun alternativeAudio(tracks: Tracks): MovieTrack? {
+    if (!tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) return null
+    val others = tracksOf(tracks, C.TRACK_TYPE_AUDIO).filterNot { it.selected }
+    return others.firstOrNull { it.group.getTrackFormat(it.index).sampleMimeType == "audio/mp4a-latm" }
+        ?: others.firstOrNull()
+}
+
 internal fun nextAudio(tracks: List<MovieTrack>): MovieTrack? =
     if (tracks.isEmpty()) null else tracks[(tracks.indexOfFirst { it.selected } + 1) % tracks.size]
 
@@ -123,7 +135,7 @@ internal fun MovieMenu(
     remote: RemoteLink, audio: String, subtitle: String, size: Int, backdrop: Boolean,
     stats: MovieStats,
     onAudio: () -> Unit, onSubtitle: () -> Unit, onSize: () -> Unit,
-    onBackdrop: () -> Unit, close: () -> Unit
+    onBackdrop: () -> Unit, close: () -> Unit, extras: (@Composable () -> Unit)? = null
 ) {
     val first = remember { FocusRequester() }
     fun dismiss() {
@@ -161,7 +173,7 @@ internal fun MovieMenu(
             }
         }
         Column(Modifier.align(Alignment.CenterEnd).width(421.dp).fillMaxHeight()
-            .background(Color(0xfc0c1c34)).padding(27.dp),
+            .background(Color(0xfc0c1c34)).verticalScroll(rememberScrollState()).padding(25.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("播放设置", fontSize = 25.sp, color = Color.White)
             Text("按确认键切换，返回键继续观看", color = Apricot, fontSize = 14.sp)
@@ -177,6 +189,7 @@ internal fun MovieMenu(
             }
             CastButton("音轨", Icons.Rounded.Tune, full, detail = audio, onClick = onAudio)
             CastButton("字幕", Icons.Rounded.Movie, full, detail = subtitle, onClick = onSubtitle)
+            extras?.invoke()
             CastButton("字幕大小    ${listOf("小", "标准", "大")[size]}", Icons.Rounded.Add, full, onClick = onSize)
             CastButton("字幕背景    ${if (backdrop) "深色" else "透明"}", Icons.Rounded.CropLandscape,
                 full, onClick = onBackdrop)

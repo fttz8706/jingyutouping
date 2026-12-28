@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b192e">
+<title>镜屿投屏 · 视频直链</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--hint:#b8cde6;--accent:#ffc38f;--ink:#0b192e}
+body{margin:0;min-height:100vh;color:#f6f9ff;background:radial-gradient(ellipse at 100% 0,#254669 0,transparent 70%),var(--ink);font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:510px;margin:auto;padding:calc(24px + env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left))}
+header,.brand{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:36px}
+.brand{font-weight:650;letter-spacing:1px;font-size:17px}
+header span{font-size:13px;color:var(--hint)}
+h1{font-size:27px;line-height:1.4;letter-spacing:.5px;margin:0 0 10px}
+p{font-size:15px;color:var(--hint);margin:0 0 20px}
+button,textarea{width:100%;font:inherit;border-radius:16px;padding:15px;border:1px solid #b3d3ff26}
+button{min-height:52px;color:var(--ink);background:var(--accent);font-weight:650;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.5;cursor:default}
+button:active{filter:brightness(1.1)}
+button:focus-visible,textarea:focus-visible{outline:3px solid #a3d5ff;outline-offset:2px}
+footer{font-size:13px;color:#a2bbd7;margin-top:24px;padding-top:14px;border-top:1px solid #bddaff24}
+@media(max-width:350px),(max-height:660px){header{margin-bottom:22px}main{padding-inline:16px}h1{font-size:24px}}
+textarea{display:block;resize:vertical;min-height:132px;line-height:1.55;overflow-wrap:anywhere;color:#fff;background:#03152763;margin:8px 0 16px}
+label{font-size:14px;font-weight:600;color:#e0edff}
+textarea::placeholder{color:#97afcc}
+#status{color:var(--accent);margin-top:18px}
+#status.sent{background:#112f46;border:1px solid #85dfc440;color:#b4f5df;padding:18px;border-radius:16px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M10 26H6Q2 26 2 22V9Q2 5 6 5H30Q34 5 34 9V22Q34 26 30 26H26" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path fill="#ffbd87" d="M9 31L18 18L27 31Z"/><circle fill="#ffbd87" cx="22" cy="14" r="3"/></svg>镜屿投屏</div>
+<span>视频直链</span>
+</header>
+<h1>让电视直接播放</h1>
+<p>请使用自己有权播放的公网 HTTPS 视频文件。地址需以 .mp4 结尾，无需登录或跳转。</p>
+<label for="url" id="urlLabel">视频地址</label>
+<textarea id="url" aria-label="视频直链" rows="4" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="url" maxlength="4096" placeholder="https://example.com/video.mp4"></textarea>
+<button id="submit">发送给电视确认</button>
+<p id="status" role="status">二维码两分钟内有效。请在电视上核对来源。</p>
+<footer>仅在可信的家庭网络使用。请勿粘贴含密码或私密令牌的地址。电视开始播放后，可以关闭此页。</footer>
+</main>
+<script>
+const ticket=location.hash.slice(1),box=document.getElementById('url'),statusLine=document.getElementById('status'),send=document.getElementById('submit');
+history.replaceState(null,'','/');
+send.onclick=async()=>{
+ send.disabled=true;statusLine.textContent='正在发送…';
+ try{
+  const result=await fetch('/submit',{method:'POST',headers:{'X-Ticket':ticket},credentials:'omit',cache:'no-store',redirect:'error',body:box.value.trim()});
+  if(result.ok){box.value='';box.hidden=true;document.getElementById('urlLabel').hidden=true;send.hidden=true;statusLine.className='sent';statusLine.textContent='已送达。请核对电视显示的来源，再用遥控器确认播放。'}
+  else if(result.status===400){statusLine.textContent='请填写以 .mp4 结尾的公网 HTTPS 视频文件地址。';send.disabled=false}
+  else statusLine.textContent='链接已过期或已使用，请重新扫码。'
+ }catch{statusLine.textContent='未收到确认，请查看电视上的提示。';send.disabled=false}
+};
+</script>
+</body>
+</html>

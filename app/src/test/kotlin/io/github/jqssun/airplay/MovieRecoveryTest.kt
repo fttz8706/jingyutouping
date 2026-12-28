@@ -35,6 +35,10 @@ class MovieRecoveryTest {
         fun failure(status: NtStatus) = connectionFailure(
             SMBApiException(status.value, SMB2_READ, SocketTimeoutException()))
         assertTrue(failure(NtStatus.STATUS_CONNECTION_RESET).retryable)
+        assertEquals(LibraryAction.RETRY, timeout.action)
+        assertEquals(LibraryAction.LOGIN, failure(NtStatus.STATUS_LOGON_FAILURE).action)
+        assertEquals(LibraryAction.LOGIN, failure(NtStatus.STATUS_PASSWORD_EXPIRED).action)
+        assertEquals(LibraryAction.REFRESH, failure(NtStatus.STATUS_OBJECT_NAME_NOT_FOUND).action)
         for (status in listOf(NtStatus.STATUS_ACCESS_DENIED, NtStatus.STATUS_LOGON_FAILURE,
             NtStatus.STATUS_BAD_NETWORK_NAME, NtStatus.STATUS_OBJECT_NAME_NOT_FOUND,
             NtStatus.STATUS_PASSWORD_EXPIRED)) {

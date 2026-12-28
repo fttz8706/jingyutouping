@@ -13,6 +13,42 @@ internal class LibraryStore(context: Context) {
     private val settings = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val history = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
 
+    private val watched = context.getSharedPreferences("finished", Context.MODE_PRIVATE)
+
+    var preferredAudio: String?
+        get() = settings.getString("audioLanguage", null)
+        set(value) = settings.edit { putString("audioLanguage", languageTag(value)) }
+
+    var preferredText: String?
+        get() = settings.getString("subtitleLanguage", null)
+        set(value) = settings.edit { putString("subtitleLanguage", if (value == "off") value else languageTag(value)) }
+
+    fun finished(id: String): Boolean = watched.contains(id)
+
+    fun complete(id: String) {
+        history.edit { remove(id) }
+        watched.edit {
+            if (!watched.contains(id) && watched.all.size >= 100) {
+                watched.all.minByOrNull { it.value as? Long ?: 0L }?.let { remove(it.key) }
+            }
+            putLong(id, System.currentTimeMillis())
+        }
+    }
+
+    /** Resolve the latest completed episode only against the current account and listing. */
+    suspend fun suggested(folder: Folder, account: String, catalog: Catalog, queue: MovieQueue): Entry? {
+        val snapshot = watched.all
+        if (snapshot.isEmpty()) return null
+        val context = currentCoroutineContext()
+        val last = catalog.items.asSequence().filter { it.isVideo }.mapNotNull {
+            context.ensureActive()
+            val time = snapshot[it.identity(folder, account)] as? Long ?: return@mapNotNull null
+            it to time
+        }.maxByOrNull { it.second }?.first ?: return null
+        currentCoroutineContext().ensureActive()
+        return queue.next(last, catalog)?.takeUnless { finished(it.identity(folder, account)) }
+    }
+
     // The first entry is the default. Folder validation rejects control characters, including
     // the line separator below. Retain the original host/path keys until the first edit.
     var favorites: List<Folder>
@@ -30,13 +66,24 @@ internal class LibraryStore(context: Context) {
         set(value) {
             val entries = value.distinct()
             require(entries.size <= MAX_FOLDERS)
+            val removed = favorites - entries.toSet()
             settings.edit {
+                removed.forEach { remove(aliasKey(it)) }
                 remove("host")
                 remove("path")
                 if (entries.isEmpty()) remove("folders")
                 else putString("folders", entries.joinToString("\n") { "${it.host}/${it.label}" })
             }
         }
+
+    // Display names belong to the exact saved location and never participate in login or history.
+    private fun aliasKey(folder: Folder) = "alias/${folder.host}/${folder.label}"
+    fun alias(folder: Folder) = settings.getString(aliasKey(folder), null)
+    fun rename(folder: Folder, label: String) {
+        val title = label.trim()
+        require(folder in favorites && title.length <= 32 && title.none { it.isISOControl() })
+        settings.edit { putString(aliasKey(folder), title.ifBlank { null }) }
+    }
 
     companion object { const val MAX_FOLDERS = 8 }
 
@@ -62,6 +109,7 @@ internal class LibraryStore(context: Context) {
             history.edit { remove(id) }
             return
         }
+        if (finished(id)) watched.edit { remove(id) }
         history.edit {
             if (!history.contains(id)) {
                 val entries = history.all
@@ -92,5 +140,8 @@ internal class LibraryStore(context: Context) {
     }
 
     fun forget(id: String) = history.edit { remove(id) }
-    fun clearHistory() = history.edit { clear() }
+    fun clearHistory() {
+        history.edit { clear() }
+        watched.edit { clear() }
+    }
 }

@@ -7,10 +7,14 @@ import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceInputStream
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.extractor.*
 import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.nextAudio
 import io.github.jqssun.airplay.ui.tracksOf
@@ -103,50 +107,67 @@ class LibraryMediaTest {
             val entry = library.browse(folder).items.last()
             val stream = MovieSource(entry.size) { library.reader(folder, entry) }
             val spec = DataSpec(Uri.parse("jingyu://library/video.mp4"))
+            checkSample(stream, spec, audio = 2, subtitles = 1)
+        }
+    }
+
+    @Test fun offlineCheckUsesReadableSeekableSamplesAndTheExpectedTracks() {
+        val sources = DefaultDataSource.Factory(RuntimeEnvironment.getApplication())
+        fun sample(name: String) = DataSpec.Builder().setUri("asset:///demo/JingyuCast-$name").build()
+        val text = DataSourceInputStream(sources.createDataSource(), sample("Sync.srt")).use { it.readBytes() }
+        assertTrue(Subtitles.parse(text)?.at(1_000)?.contains("外挂字幕测试") == true)
+        checkSample(sources.createDataSource(), sample("Sync.mp4"), audio = 1, subtitles = 0)
+        checkSample(sources.createDataSource(), sample("Tracks.mp4"), audio = 2, subtitles = 1)
+    }
+
+    private fun checkSample(stream: DataSource, spec: DataSpec, audio: Int, subtitles: Int) {
+        val extractor = Mp4Extractor(DefaultSubtitleParserFactory())
+        val tracks = mutableMapOf<Int, Int>()
+        var timeline: SeekMap? = null
+        val holder = PositionHolder()
+        try {
+            extractor.init(object : ExtractorOutput {
+                override fun track(id: Int, type: Int): TrackOutput {
+                    tracks[id] = type
+                    return DiscardingTrackOutput()
+                }
+                override fun endTracks() = Unit
+                override fun seekMap(seekMap: SeekMap) { timeline = seekMap }
+            })
+            val size = stream.open(spec)
             fun reopen(at: Long): DefaultExtractorInput {
                 stream.close()
                 stream.open(spec.subrange(at))
-                return DefaultExtractorInput(stream, at, entry.size)
+                return DefaultExtractorInput(stream, at, size)
             }
-            val extractor = Mp4Extractor()
-            val tracks = mutableMapOf<Int, Int>()
-            var timeline: SeekMap? = null
-            val holder = PositionHolder()
-            try {
-                extractor.init(object : ExtractorOutput {
-                    override fun track(id: Int, type: Int): TrackOutput {
-                        tracks[id] = type
-                        return DiscardingTrackOutput()
-                    }
-                    override fun endTracks() = Unit
-                    override fun seekMap(seekMap: SeekMap) { timeline = seekMap }
-                })
-                var input = reopen(0)
-                var jumped = false
-                var finished = false
-                for (tick in 0..5000) {
-                    when (extractor.read(input, holder)) {
-                        Extractor.RESULT_SEEK -> input = reopen(holder.position)
-                        Extractor.RESULT_END_OF_INPUT -> { finished = true; break }
-                    }
-                    val map = timeline
-                    if (!jumped && map != null && tick >= 30) {
-                        assertTrue(map.isSeekable)
-                        assertTrue(map.durationUs in 19_900_000..20_100_000)
-                        val point = map.getSeekPoints(12_000_000).first
-                        assertTrue(point.position > 0)
-                        extractor.seek(point.position, point.timeUs)
-                        input = reopen(point.position)
-                        jumped = true
-                    }
+            var input = DefaultExtractorInput(stream, 0, size)
+            assertTrue(extractor.sniff(input))
+            input.resetPeekPosition()
+            var jumped = false
+            var finished = false
+            for (tick in 0..5000) {
+                when (extractor.read(input, holder)) {
+                    Extractor.RESULT_SEEK -> input = reopen(holder.position)
+                    Extractor.RESULT_END_OF_INPUT -> { finished = true; break }
                 }
-                assertTrue(jumped && finished)
-                assertEquals(2, tracks.values.count { it == C.TRACK_TYPE_AUDIO })
-                assertTrue(tracks.values.containsAll(listOf(C.TRACK_TYPE_TEXT, C.TRACK_TYPE_VIDEO)))
-            } finally {
-                extractor.release()
-                stream.close()
+                val map = timeline
+                if (!jumped && map != null && tick >= 30) {
+                    assertTrue(map.isSeekable)
+                    assertTrue(map.durationUs in 19_900_000..20_100_000)
+                    val point = map.getSeekPoints(12_000_000).first
+                    assertTrue(point.position > 0)
+                    extractor.seek(point.position, point.timeUs)
+                    input = reopen(point.position)
+                    jumped = true
+                }
             }
+            assertTrue(jumped && finished)
+            assertEquals(audio, tracks.values.count { it == C.TRACK_TYPE_AUDIO })
+            assertEquals(1, tracks.values.count { it == C.TRACK_TYPE_VIDEO })
+            assertEquals(subtitles, tracks.values.count { it == C.TRACK_TYPE_TEXT })
+        } finally {
+            extractor.release()
+            stream.close()
         }
     }
 

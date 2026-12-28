@@ -42,6 +42,7 @@ import kotlinx.coroutines.*
 internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val checks = LocalCheckHistory.current
     val store = remember { LibraryStore(context.applicationContext) }
     var favorites by remember { mutableStateOf(store.favorites) }
     var autoplay by remember { mutableStateOf(store.autoplay) }
@@ -53,6 +54,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     var movie by remember { mutableStateOf<Entry?>(null) }
     var selection by remember { mutableStateOf<String?>(null) }
 
+    var speed by remember { mutableFloatStateOf(1f) }
     var queue by remember { mutableStateOf(MovieQueue()) }
     var queueOnly by remember { mutableStateOf(false) }
     var recentOnly by remember { mutableStateOf(false) }
@@ -81,6 +83,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     }
     fun disconnect() {
         movie = null
+        speed = 1f
         library = null
         queue = MovieQueue()
         queueOnly = false
@@ -109,7 +112,10 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) leave()
+            if (event == Lifecycle.Event.ON_STOP) {
+                library?.close()
+                leave()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -125,7 +131,11 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            issue = connectionFailure(e).hint
+            val reason = connectionFailure(e)
+            issue = reason.hint
+            checks?.record(io.github.jqssun.airplay.service.Source.LIBRARY,
+                if (reason.action == LibraryAction.LOGIN) io.github.jqssun.airplay.service.LocalProblem.SMB_LOGIN
+                else io.github.jqssun.airplay.service.LocalProblem.SMB_READ)
         } catch (_: LinkageError) {
             issue = "当前系统不支持此共享组件"
         }
@@ -134,17 +144,17 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         val remote = rememberMovieRemote(ip)
         val next = queue.next(playing, catalog)
         key(playing) {
-            LibraryMovie(session, folder, playing, store, next != null, catalog.sidecar(playing), remote,
-                queue, fromRemote, select = { target ->
+            LibraryMovie(session, folder, playing, store, next, catalog.sidecars(playing), remote,
+                queue, fromRemote, autoplay, speed, { speed = it }, ip, select = { target ->
                     if (movie == playing && target != playing && target in queue.entries) {
                         selection = target.name
                         fromRemote = true
                         movie = target
                     }
-                }) { ended, skip ->
+                }, onRefresh = { go(folder, playing.name) }, onLogin = ::disconnect) { advance ->
                 if (movie != playing) return@LibraryMovie
                 fromRemote = false
-                movie = if (skip || ended && autoplay) next else null
+                movie = if (advance) next else null
                 selection = movie?.name ?: playing.name
             }
         }
@@ -207,11 +217,26 @@ internal fun ShareForm(
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    val discoveryFocus = remember { FocusRequester() }
+    val pathFocus = remember { FocusRequester() }
+    var scanning by remember { mutableStateOf(false) }
     val loginFocus = remember { FocusRequester() }
     val savedFocus = remember { FocusRequester() }
     var picker by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf(first) }
     val focus = LocalFocusManager.current
+    if (scanning) {
+        FindMac({ scanning = false; target = discoveryFocus }) { location ->
+            host = location.host
+            account = ""
+            path = ""
+            password = ""
+            error = null
+            target = pathFocus
+            scanning = false
+        }
+        return
+    }
     if (picker) {
         SavedFolders(favorites, save = { next ->
             if (favorites.any { it.host == host && it.label == path && it !in next }) {
@@ -259,7 +284,11 @@ internal fun ShareForm(
             Text("家庭媒体库", fontSize = 38.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Note("在 Mac 的「系统设置 → 通用 → 共享」中开启文件共享，为专用账户提供只读权限。")
             Note("输入同一家庭网络中 Mac 的 IP 和共享名称。播放时请让 Mac 保持唤醒。")
-            Note("账户和密码仅本次使用。收藏只保存地址与目录。")
+            Note("账户和密码仅本次使用。收藏只存地址、目录和别名。")
+            CastButton("自动查找 Mac", Icons.Rounded.Lan, Modifier.focusRequester(discoveryFocus)) {
+                password = ""
+                scanning = true
+            }
             if (favorites.isNotEmpty()) CastButton("收藏目录  ·  ${favorites.size}", Icons.Rounded.Star,
                 Modifier.focusRequester(savedFocus)) {
                 password = ""
@@ -283,7 +312,7 @@ internal fun ShareForm(
                 if (host != it) password = ""
                 host = it
             }
-            field("共享名称，例如 家庭视频", path) { path = it }
+            field("共享名称，例如 家庭视频", path, Modifier.focusRequester(pathFocus)) { path = it }
             field("Mac 账户名", account, Modifier.focusRequester(loginFocus)) { account = it }
             field("密码", password, secret = true) { password = it }
             Spacer(Modifier.height(3.dp))
@@ -304,6 +333,11 @@ internal fun LibraryBrowser(
     full: Boolean = false, onRecent: () -> Unit = {}
 ) {
     val target = remember { FocusRequester() }
+    var arranging by remember { mutableStateOf(false) }
+    var suggested by remember(folder, account, catalog, queue) { mutableStateOf<Entry?>(null) }
+    LaunchedEffect(folder, account, catalog, queue) {
+        suggested = withContext(Dispatchers.Default) { store.suggested(folder, account, catalog, queue) }
+    }
     val entries = if (queueOnly) queue.entries else catalog.items
     val index = remember(catalog, selection) { entries.indexOfFirst { it.name == selection }.coerceAtLeast(0) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -323,6 +357,8 @@ internal fun LibraryBrowser(
                 Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
                 if (queue.entries.isEmpty()) notice = "先选中影片，按右键加入队列" else onShowQueue()
             }
+            if (queueOnly && queue.entries.size > 1) CastButton(if (arranging) "完成排序" else "调整顺序",
+                Icons.Rounded.Tune, Modifier.fillMaxWidth()) { arranging = !arranging }
             if (queueOnly) CastButton("清空队列", Icons.Rounded.Remove, Modifier.fillMaxWidth()) {
                 onQueue(MovieQueue())
             }
@@ -340,8 +376,9 @@ internal fun LibraryBrowser(
             CastButton("断开连接", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(), onClick = onClose)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (queueOnly) "播放队列  ·  按加入顺序" else folder.label, color = Apricot, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (queueOnly) "播放队列  ·  按当前顺序" else folder.label, color = Apricot, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(notice ?: when {
+                queueOnly && arranging -> "确认键移到最前    ·    右键移到最后    ·    左侧完成排序"
                 queueOnly -> "确认键播放    ·    右键移出    ·    返回键查看目录"
                 catalog.limited -> "目录过大，已暂停默认连播。按右键可手动排队。"
                 else -> "${entries.size} 项    ·    确认键打开    ·    右键加入或移出队列"
@@ -353,15 +390,23 @@ internal fun LibraryBrowser(
             }
             LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(entries) { i, item ->
-                    val saved = remember(item, folder, account) {
-                        if (item.directory) 0L else store.point(item.identity(folder, account))
+                    val (saved, finished) = remember(item, folder, account) {
+                        if (item.directory) 0L to false else {
+                            val id = item.identity(folder, account)
+                            store.point(id) to store.finished(id)
+                        }
                     }
                     CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
                         Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
                             .onPreviewKeyEvent { event ->
                                 if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
                                 if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                                    val updated = queue.toggle(item)
+                                    val updated = if (arranging) queue.move(item, entries.lastIndex) else queue.toggle(item)
+                                    if (arranging) {
+                                        notice = "已移到最后"
+                                        onQueue(updated)
+                                        return@onPreviewKeyEvent true
+                                    }
                                     if (updated == queue) notice = "队列已满，最多 100 部"
                                     else {
                                         notice = if (item in updated.entries) "已加入队列" else "已移出队列"
@@ -373,9 +418,16 @@ internal fun LibraryBrowser(
                         trailing = queue.entries.indexOf(item).takeIf { it >= 0 }?.let { "队列 ${it + 1}" },
                         detail = when {
                             item.directory -> "文件夹"
+                            item == suggested -> "推荐下一集" + if (saved > 0) "    ·    ${clockTime(saved)}" else ""
+                            finished -> "已看完"
                             saved > 0 -> "继续观看    ${clockTime(saved)}"
                             else -> "${item.extension.uppercase()}    ·    ${(item.size / 1048576).coerceAtLeast(1)} MB"
-                        }) { onOpen(item) }
+                        }) {
+                        if (arranging) {
+                            onQueue(queue.move(item, 0))
+                            notice = "已移到最前"
+                        } else onOpen(item)
+                    }
                 }
             }
         }

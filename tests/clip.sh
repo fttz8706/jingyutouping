@@ -9,7 +9,8 @@ case "$variant" in
   release) task=compileReleaseKotlin ;;
   *) exit 2 ;;
 esac
-cp="app/build/intermediates/built_in_kotlinc/$variant/$task/classes:$(jar org.nanohttpd/nanohttpd nanohttpd):$(jar org.jetbrains.kotlin/kotlin-stdlib kotlin-stdlib):$(jar org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm kotlinx-coroutines-core-jvm)"
+classes=${JINGYU_CLASSES:-app/build/intermediates/built_in_kotlinc/$variant/$task/classes}
+cp="$classes:$(jar org.nanohttpd/nanohttpd nanohttpd):$(jar org.jetbrains.kotlin/kotlin-stdlib kotlin-stdlib):$(jar org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm kotlinx-coroutines-core-jvm)"
 mkdir -p build/tests
 dir=$(mktemp -d build/tests/clip.XXXXXXXX)
 cleanup() {
@@ -24,7 +25,7 @@ fi
 javac -d "$dir" -cp "$cp" tests/ClipHarness.java
 java -Xmx64m -cp "$cp:$dir" ClipHarness "$dir" > "$dir/url" &
 pid=$!
-for i in $(seq 200); do
+for i in $(seq 600); do
   if [[ -s "$dir/url" ]]; then break; fi
   kill -0 "$pid"
   sleep .1

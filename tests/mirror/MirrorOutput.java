@@ -4,6 +4,7 @@ import android.view.Surface;
 import java.lang.reflect.InvocationTargetException;
 import android.os.SystemClock;
 import io.github.jqssun.airplay.renderer.DrainTail;
+import io.github.jqssun.airplay.renderer.FirstFrames;
 import io.github.jqssun.airplay.renderer.MirrorClock;
 import io.github.jqssun.airplay.renderer.VideoRenderer;
 import java.lang.reflect.Field;
@@ -28,6 +29,13 @@ public class MirrorOutput {
 
     public static void main(String[] args) throws Exception {
         VideoRenderer renderer = new VideoRenderer(new android.content.Context());
+        renderer.startSession();
+        FirstFrames frames = (FirstFrames) field("firstFrames").get(renderer);
+        check(frames.getInput() == null && frames.getOutput() == null, "recorded input before a frame");
+        Method receive = VideoRenderer.class.getDeclaredMethod("_updateStats", int.class);
+        receive.setAccessible(true);
+        receive.invoke(renderer, 4096);
+        check(frames.getInput() != null && frames.getOutput() == null, "input and output conflated");
         MediaCodec codec = new MediaCodec();
         field("codec").set(renderer, codec);
         MirrorClock clock = (MirrorClock) field("pacing").get(renderer);
@@ -42,6 +50,8 @@ public class MirrorOutput {
         };
         codec.queue.addAll(List.of(-2, 0, 1, 2, 3)); // format change followed by a burst
         drain.invoke(renderer);
+        check(frames.getOutput() != null && frames.getOutput() >= frames.getInput(), "missing first decode");
+        check(frames.getSubmitted() == null, "a decode alone counted as a window submission");
         check(codec.skipped.equals(List.of(0, 1, 2)), "stale outputs not skipped in order");
         check(codec.rendered.equals(List.of(3)), "last slide lost");
         check(renderer.getCaughtUp() == 3 && renderer.getDroppedFrames() == 0, "wrong counters");

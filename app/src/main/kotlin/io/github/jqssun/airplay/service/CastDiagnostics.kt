@@ -13,8 +13,14 @@ internal enum class CastEnd(val label: String) {
 
 internal data class MirrorCounts(
     val input: Long = 0, val output: Long = 0, val drops: Long = 0, val skipped: Long = 0,
-    val errors: Int = 0
-)
+    val errors: Int = 0,
+    val firstInput: Long? = null, val firstDecoded: Long? = null, val firstSubmitted: Long? = null
+) {
+    val timing: String get() {
+        fun ms(t: Long?) = t?.let { "$it ms" } ?: "未记录"
+        return "首帧输入 ${ms(firstInput)}  ·  解码 ${ms(firstDecoded)}  ·  窗口提交 ${ms(firstSubmitted)}"
+    }
+}
 
 internal data class TvResources(
     val heapMiB: Long, val heapLimitMiB: Long, val availableMiB: Long? = null,
@@ -40,6 +46,12 @@ internal data class CastReport(
     val peakHeap: Long? = null, val minAvailable: Long? = null,
     val memoryWarning: Boolean = false, val heatWarning: Boolean = false
 ) {
+    // Only make a statement about stages for which this stream actually has a clock.
+    private val waitingForDecode get() = mode == CastMode.MIRROR && durationMs >= 2000 &&
+        mirror.firstInput != null && mirror.firstDecoded == null && mirror.output == 0L
+    private val waitingForWindow get() = mode == CastMode.MIRROR && durationMs >= 2000 &&
+        mirror.firstDecoded != null && mirror.firstSubmitted == null
+
     val issue: String? get() = when {
         failure != null -> when (failure) {
             Failure.STALLED -> "视频缓冲停滞"
@@ -52,6 +64,8 @@ internal data class CastReport(
         end == CastEnd.RESET -> "镜像连接重置"
         losses > 0 -> if (losses == restored) "电视网络曾中断并恢复" else "电视网络曾中断"
         mirror.errors > 0 -> "镜像解码异常"
+        waitingForDecode -> "已收到画面数据，未记录到解码输出"
+        waitingForWindow -> "已解码，未记录到窗口提交"
         retries > 0 -> if (resumed > 0 && end != CastEnd.FAILED) "直投曾在重试后恢复" else "直投已重试"
         memoryWarning -> "电视曾报告内存不足"
         heatWarning -> "电视曾报告较高热压力"
@@ -65,7 +79,8 @@ internal data class CastReport(
         failure != null -> failure.hint
         losses > restored -> "请检查电视的 Wi-Fi 或网线。恢复联网后从发送端重新选择电视。"
         end == CastEnd.RESET -> "接收器检测到重置，具体原因未知。请重新选择电视，反复发生时试用省带宽。"
-        mirror.errors > 0 -> "在「画质」中选择省带宽，再从发送端重新连接。"
+        mirror.errors > 0 || waitingForDecode -> "结束当前连接后，试用一次 720p 兼容模式，再从发送端重新连接。"
+        waitingForWindow -> "遮挡或离开应用时可能没有显示窗口。请回到镜屿，解除遮挡，再用普通桌面画面对比。"
         memoryWarning || heatWarning -> "关闭闲置应用，检查电视散热，必要时降低镜像画质。"
         losses > 0 || retries > 0 -> "若仍有卡顿，用「连接诊断」测试局域网，再检查片源是否可正常播放。"
         issue != null -> if (mode == CastMode.MIRROR) "建议先试用省带宽，或将电视接入有线网络。"

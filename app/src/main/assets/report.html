@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b192e">
+<title>镜屿投屏 · 诊断摘要</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--hint:#b8cde6;--accent:#ffc38f;--ink:#0b192e}
+body{margin:0;min-height:100vh;color:#f6f9ff;background:radial-gradient(ellipse at 100% 0,#254669 0,transparent 70%),var(--ink);font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:510px;margin:auto;padding:calc(24px + env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left))}
+header,.brand{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:36px}
+.brand{font-weight:650;letter-spacing:1px;font-size:17px}
+header span{font-size:13px;color:var(--hint)}
+h1{font-size:27px;line-height:1.4;letter-spacing:.5px;margin:0 0 10px}
+p{font-size:15px;color:var(--hint);margin:0 0 20px}
+button,textarea{width:100%;font:inherit;border-radius:16px;padding:15px;border:1px solid #b3d3ff26}
+button{min-height:52px;color:var(--ink);background:var(--accent);font-weight:650;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.5;cursor:default}
+button:active{filter:brightness(1.1)}
+button:focus-visible,textarea:focus-visible{outline:3px solid #a3d5ff;outline-offset:2px}
+footer{font-size:13px;color:#a2bbd7;margin-top:24px;padding-top:14px;border-top:1px solid #bddaff24}
+@media(max-width:350px),(max-height:660px){header{margin-bottom:22px}main{padding-inline:16px}h1{font-size:24px}}
+#result{background:#9cc8fc12;border:1px solid #bedcff26;padding:19px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;margin:20px 0}
+#result::first-line{color:#ffcfaa;font-weight:600}
+#tip{font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M10 26H6Q2 26 2 22V9Q2 5 6 5H30Q34 5 34 9V22Q34 26 30 26H26" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path fill="#ffbd87" d="M9 31L18 18L27 31Z"/><circle fill="#ffbd87" cx="22" cy="14" r="3"/></svg>镜屿投屏</div>
+<span>诊断摘要</span>
+</header>
+<h1>本次诊断摘要</h1>
+<div id="result" role="status">正在读取电视报告…</div>
+<p id="tip">此二维码只能读取一次。需要保留时，请在离开页面前复制摘要。</p>
+<button hidden id="copy">复制摘要</button>
+<footer>摘要只包含电视上选中的一份记录，已省去片名、地址、账户和验证码。</footer>
+</main>
+<script>
+const ticket=location.hash.slice(1),result=document.getElementById('result'),copy=document.getElementById('copy');
+history.replaceState(null,'','/');
+fetch('/report',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{'X-Ticket':ticket}})
+.then(r=>{if(!r.ok)throw Error();return r.text()})
+.then(s=>{result.textContent=s;copy.hidden=false})
+.catch(()=>{document.getElementById('tip').hidden=true;result.textContent='链接已失效或无法连接。请回到电视重新生成二维码。'});
+copy.onclick=async()=>{
+  const range=document.createRange();range.selectNodeContents(result);
+  getSelection().removeAllRanges();getSelection().addRange(range);
+  try{
+    if(navigator.clipboard)await navigator.clipboard.writeText(result.textContent);
+    else if(!document.execCommand('copy'))throw Error();
+    copy.textContent='已复制'
+  }catch{copy.textContent='已选中，请长按复制'}
+};
+</script>
+</body>
+</html>

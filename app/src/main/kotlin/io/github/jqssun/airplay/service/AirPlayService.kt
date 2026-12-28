@@ -226,7 +226,11 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     internal val diagnostics = CastDiagnostics(SystemClock::elapsedRealtime, System::currentTimeMillis)
     @Volatile private var musicStream = false
     private val connectionGeneration = java.util.concurrent.atomic.AtomicLong()
-    private fun mirrorCounts() = videoRenderer.run { MirrorCounts(frameCount, outputFrames, droppedFrames, caughtUp, codecErrors) }
+    private fun mirrorCounts() = videoRenderer.run {
+        val timing = firstFrames
+        MirrorCounts(frameCount, outputFrames, droppedFrames, caughtUp, codecErrors,
+            timing?.input, timing?.output, timing?.submitted)
+    }
     private val control = CastControl(SystemClock::elapsedRealtime) { hidden ->
         audioRenderer.muteMirror(hidden)
         videoRenderer.hideMirror(hidden)
@@ -440,16 +444,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 // Ending reception is local. A delayed DACP command could reach a different sender.
                 if (!musicOnly() || musicSleep.value != null) return@watch
                 diagnostics.ending(casting.value, CastEnd.TIMER)
-                if (hostVisible || prefs[Prefs.RUN_IN_BACKGROUND]) _restartServer() else stopServer()
+                if (hostVisible || keepInBackground) _restartServer() else stopServer()
             }
         }
         // The TV launcher and an idle foreground screen do not need a CPU lock. Preserve
         // background discovery when requested, and keep an active sender connected if the
         // display turns off. Keep the same lock when the sender opens more connections.
         lifecycleScope.launch {
-            combine(_serverState, _connectionCount, prefs.observe { this[Prefs.RUN_IN_BACKGROUND] }) {
-                    state, clients, background ->
-                state == ServerState.RUNNING && (clients > 0 || background)
+            combine(_serverState, _connectionCount, prefs.observe { this[Prefs.RUN_IN_BACKGROUND] },
+                waitingInBackground) { state, clients, background, temporary ->
+                state == ServerState.RUNNING && (clients > 0 || background || temporary)
             }.distinctUntilChanged().collectLatest { needed ->
                 if (needed) keepReceiverAwake()
             }
@@ -549,6 +553,85 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     val discovery = MutableStateFlow(Discovery())
     val startupIssue = MutableStateFlow<String?>(null)
     private var pendingSettings = false
+
+    // These switches never write AUTO_START or the user's display preferences.
+    private var localOwner: Any? = null
+    private var resumeAfterLocal = false
+    private val trial = MutableStateFlow(false)
+    internal val compatibility = trial.asStateFlow()
+    @Volatile private var trialUsed = false
+    private val armed = MutableStateFlow(false)
+    internal val stayAvailable = armed.asStateFlow()
+    private var backgroundJob: Job? = null
+    private val waitingInBackground = MutableStateFlow(false)
+    internal val keepInBackground get() = prefs[Prefs.RUN_IN_BACKGROUND] || waitingInBackground.value
+
+    /** Never interrupt an existing sender. A stale screen cannot resume a newer receiver. */
+    internal fun suspendForLocal(): Any? {
+        if (localOwner != null || _connectionCount.value > 0 || casting.value != null ||
+            prompt.value != null || videoSessionPending()) return null
+        val token = Any()
+        localOwner = token
+        resumeAfterLocal = _serverState.value == ServerState.RUNNING || _serverState.value == ServerState.STARTING
+        if (resumeAfterLocal) {
+            _shutdown()
+            if (foregroundStarted && (armed.value || keepInBackground)) {
+                // Keep the already authorised foreground service, with all receiver sockets closed.
+                // This avoids starting a new foreground service after the user leaves for the launcher.
+                promoteToForeground()
+            } else {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                foregroundStarted = false
+                stopSelf()
+            }
+        }
+        return token
+    }
+
+    internal fun resumeAfterLocal(token: Any) {
+        if (localOwner !== token) return
+        localOwner = null
+        val restore = resumeAfterLocal && prefs[Prefs.AUTO_START]
+        resumeAfterLocal = false
+        if (restore && hasLocalNetwork() && (hostVisible || keepInBackground && foregroundStarted)) {
+            _startServer(ensureServiceStarted = !foregroundStarted)
+        } else if (foregroundStarted && _serverState.value == ServerState.STOPPED) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            foregroundStarted = false
+            stopSelf()
+        }
+    }
+
+    internal fun setCompatibilityOnce(enable: Boolean): Boolean {
+        if (_serverState.value != ServerState.RUNNING || _connectionCount.value > 0 ||
+            localOwner != null || casting.value != null || prompt.value != null || videoSessionPending()) return false
+        trial.value = enable
+        trialUsed = false
+        _restartServer()
+        return true
+    }
+
+    internal fun setBackgroundWindow(enabled: Boolean): Boolean {
+        if (enabled && (!hostVisible || _serverState.value != ServerState.RUNNING)) return false
+        backgroundJob?.cancel()
+        backgroundJob = null
+        waitingInBackground.value = false
+        armed.value = enabled
+        return true
+    }
+
+    private fun onVisibilityChanged(visible: Boolean) {
+        waitingInBackground.value = !visible && armed.value
+        if (!visible && keepInBackground) localOwner?.let { resumeAfterLocal(it) }
+        if (visible || !armed.value || backgroundJob != null) return
+        backgroundJob = lifecycleScope.launch {
+            delay(30 * 60_000L)
+            armed.value = false
+            waitingInBackground.value = false
+            backgroundJob = null
+            stopWhenIdle.run()
+        }
+    }
     fun refreshDiscovery() { nsdManager?.refreshSoon() }
     fun checkNetwork() { nsdManager?.checkNetwork() }
 
@@ -579,11 +662,17 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     private val applyWhenIdle = Runnable {
         if (_connectionCount.value != 0 || nativeHandle == 0L || _serverState.value != ServerState.RUNNING)
             return@Runnable
+        if (trialUsed) {
+            trial.value = false
+            trialUsed = false
+            if (hostVisible || keepInBackground) _restartServer()
+            return@Runnable
+        }
         if (pendingSettings) {
             if (hostVisible) _restartServer()
             return@Runnable
         }
-        if (!prefs[Prefs.AUTO_QUALITY]) return@Runnable
+        if (trial.value || !prefs[Prefs.AUTO_QUALITY]) return@Runnable
         val next = mirrorQuality.idle(connectionGeneration.get()) ?: return@Runnable
         val (w, h) = videoRenderer.maxResolution()
         NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", next.fps)
@@ -593,14 +682,15 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     @Volatile var hostVisible = false
         set(value) {
             field = value
+            onVisibilityChanged(value)
             if (value && pendingSettings && _connectionCount.value == 0) {
                 _mainHandler.removeCallbacks(applyWhenIdle)
                 _mainHandler.post(applyWhenIdle)
             }
         }
     private val stopWhenIdle = Runnable {
-        if (!hostVisible && !prefs[Prefs.RUN_IN_BACKGROUND] &&
-            _connectionCount.value == 0 && _serverState.value == ServerState.RUNNING) {
+        if (!hostVisible && !keepInBackground && _connectionCount.value == 0 &&
+            (_serverState.value == ServerState.RUNNING || _serverState.value == ServerState.STARTING)) {
             stopServer()
         }
     }
@@ -621,10 +711,12 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     private var startupJob: Job? = null
     private val hardwareAddress by lazy { getHwAddr() }
 
+    private val receiverFps get() = if (trial.value) 30 else prefs[Prefs.MAX_FPS]
+
     private fun startSettings(): StartSettings {
         val (w, h) = _displaySize(clamp = false)
         return StartSettings(prefs[Prefs.SERVER_NAME], prefs[Prefs.ALLOW_NEW_CONN], prefs[Prefs.REQUIRE_PIN],
-            DecoderSelector.Request(w, h, prefs[Prefs.MAX_FPS], Prefs.forced(prefs[Prefs.H265])))
+            DecoderSelector.Request(w, h, receiverFps, if (trial.value) false else Prefs.forced(prefs[Prefs.H265])))
     }
 
     // No listener, multicast lock or wake lock is acquired on the worker. Only a complete,
@@ -645,7 +737,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _startServer(ensureServiceStarted: Boolean, waitForNext: Boolean = false) {
-        if (_serverState.value == ServerState.RUNNING || _serverState.value == ServerState.STARTING) return
+        if (localOwner != null || _serverState.value == ServerState.RUNNING ||
+            _serverState.value == ServerState.STARTING) return
         _serverState.value = ServerState.STARTING
         startupIssue.value = null
         val task = lifecycleScope.launch(start = CoroutineStart.LAZY) {
@@ -706,8 +799,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         audioRenderer.attachEngine(nativeHandle)
 
         // apply settings from preferences
-        val maxFps = prefs[Prefs.MAX_FPS]
-        mirrorQuality = MirrorQuality(if (prefs[Prefs.AUTO_QUALITY])
+        val maxFps = receiverFps
+        mirrorQuality = MirrorQuality(if (!trial.value && prefs[Prefs.AUTO_QUALITY])
             MirrorLimit.ceiling(prefs[Prefs.RESOLUTION], maxFps) else null)
         mirrorReport = MirrorReport(mirrorQuality.current)
         videoRenderer.protect = prefs[Prefs.MIRROR_PROTECT]
@@ -787,7 +880,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         prefs[Prefs.RESOLUTION] == Prefs.AUTO
 
     private fun _displaySize(clamp: Boolean = true): Pair<Int, Int> {
-        val res = prefs[Prefs.RESOLUTION]
+        val res = if (trial.value) "1280x720" else prefs[Prefs.RESOLUTION]
         val portrait = when (res) {
             Prefs.PORTRAIT -> true
             Prefs.LANDSCAPE -> false
@@ -812,11 +905,19 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         if (nativeHandle == 0L || _serverState.value != ServerState.RUNNING) return
         if (!_orientationFollowsDevice()) return
         val (w, h) = _displaySize()
-        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, prefs[Prefs.MAX_FPS])
+        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, receiverFps)
         log("Advertising ${w}x${h} from next session")
     }
 
+    private fun clearTemporarySettings() {
+        setBackgroundWindow(false)
+        trialUsed = false
+        trial.value = false
+        resumeAfterLocal = false
+    }
+
     private fun _failStart() {
+        clearTemporarySettings()
         _shutdown()
         _serverState.value = ServerState.ERROR
         if (foregroundStarted) {
@@ -827,6 +928,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     fun stopServer() {
+        clearTemporarySettings()
         _shutdown()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         foregroundStarted = false
@@ -835,6 +937,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     private fun _restartServer(waitForNext: Boolean = false) {
         if (_serverState.value != ServerState.RUNNING) return
+        if (trialUsed) {
+            trial.value = false
+            trialUsed = false
+        }
         _shutdown()
         _startServer(ensureServiceStarted = false, waitForNext = waitForNext)
     }
@@ -1190,7 +1296,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             _mainHandler.removeCallbacks(stopWhenIdle)
             _mainHandler.postDelayed(stopWhenIdle, 3000)
             _mainHandler.removeCallbacks(applyWhenIdle)
-            _mainHandler.postDelayed(applyWhenIdle, 600)
+            _mainHandler.postDelayed(applyWhenIdle, if (trialUsed) 0L else 600L)
             // clients may drop without POST /stop; must run before the poll-state reset
             _endVideoPlayback("AirPlay Video stopped (disconnect)")
             // last client gone: release audio output devices to save power
@@ -1303,6 +1409,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     override fun onMirrorRunning(running: Boolean) {
         if (running) {
+            if (trial.value) trialUsed = true
             musicStream = false
             control.end(CastMode.MUSIC)
             sleepTimer.end()
@@ -1573,7 +1680,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 builder.addAction(android.R.drawable.ic_media_next, "下一首", _mediaAction(ACTION_NEXT))
             }
         } else {
-            if (content.pin) {
+            if (localOwner != null) {
+                builder.setContentTitle("本地播放免打扰").setContentText("已暂停接收新的隔空播放连接")
+            } else if (content.pin) {
                 builder.setContentTitle(getString(R.string.notification_pin_title))
                     .setContentText("请在电视上查看连接请求")
             } else {

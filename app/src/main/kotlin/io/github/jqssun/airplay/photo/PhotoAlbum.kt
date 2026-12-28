@@ -11,6 +11,7 @@ data class Slide(
     val rotation: Int = 0,
     val index: Int = 0,
     val count: Int = 0,
+    val pending: List<Long> = emptyList(),
     val auto: Boolean = false,
     val seconds: Int = 5,
     val shuffled: Boolean = false,
@@ -27,22 +28,64 @@ class PhotoAlbum(private val maxBytes: Int, private val random: Random = Random.
     private class Photo(val id: Long, val bytes: ByteArray, var rotation: Int = 0)
     private val order = mutableListOf<Photo>()
     private var nextId = 1L
+    private val inbox = linkedMapOf<Long, ByteArray>()
     private val state = MutableStateFlow(Slide(maxBytes = maxBytes))
     val slide = state.asStateFlow()
 
     enum class Upload { ADDED, FULL, STALE }
 
     @Synchronized
+    fun submit(bytes: ByteArray, generation: Long): Upload {
+        val old = state.value
+        if (old.generation != generation) return Upload.STALE
+        if (inbox.size >= 8 || !fits(old, bytes)) return Upload.FULL
+        inbox[nextId++] = bytes
+        publishInbox(old, old.usedBytes + bytes.size)
+        return Upload.ADDED
+    }
+
+    @Synchronized fun preview(id: Long): ByteArray? = inbox[id]
+
+    @Synchronized
+    fun review(id: Long, accept: Boolean): Boolean {
+        val bytes = inbox.remove(id) ?: return false
+        val old = state.value
+        if (accept) insert(bytes, old.copy(pending = inbox.keys.toList()), old.usedBytes)
+        else publishInbox(old, old.usedBytes - bytes.size)
+        return true
+    }
+
+    @Synchronized
+    fun discardInbox() {
+        if (inbox.isEmpty()) return
+        val old = state.value
+        val freed = inbox.values.sumOf { it.size }
+        inbox.clear()
+        publishInbox(old, old.usedBytes - freed)
+    }
+
+    private fun publishInbox(old: Slide, bytes: Int) {
+        state.value = old.copy(usedBytes = bytes, revision = old.revision + 1, pending = inbox.keys.toList())
+    }
+
+    private fun fits(old: Slide, bytes: ByteArray) =
+        order.size + inbox.size < LIMIT && bytes.size <= maxBytes - old.usedBytes
+
+    @Synchronized
     fun append(bytes: ByteArray, generation: Long): Upload {
         val old = state.value
         if (generation != old.generation) return Upload.STALE
-        if (order.size >= LIMIT || bytes.size > maxBytes - old.usedBytes) return Upload.FULL
+        if (!fits(old, bytes)) return Upload.FULL
+        insert(bytes, old, old.usedBytes + bytes.size)
+        return Upload.ADDED
+    }
+
+    private fun insert(bytes: ByteArray, old: Slide, usedBytes: Int) {
         val photo = Photo(nextId++, bytes)
         // During shuffle, insert into the unplayed part only.
         val at = if (old.shuffled) random.nextInt(old.index + 1, order.size + 1) else order.size
         order.add(at, photo)
-        publish(old.copy(usedBytes = old.usedBytes + bytes.size, revision = old.revision + 1), restart = false)
-        return Upload.ADDED
+        publish(old.copy(usedBytes = usedBytes, revision = old.revision + 1), restart = false)
     }
 
     private fun publish(next: Slide, restart: Boolean = true) {
@@ -54,6 +97,7 @@ class PhotoAlbum(private val maxBytes: Int, private val random: Random = Random.
 
     private fun clear(old: Slide) {
         order.clear()
+        inbox.clear()
         state.value = Slide(maxBytes = maxBytes, generation = old.generation + 1,
             revision = old.revision + 1, schedule = old.schedule + 1)
     }

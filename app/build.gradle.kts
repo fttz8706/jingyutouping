@@ -30,8 +30,8 @@ android {
         applicationId = "home.jingyu.cast.preview"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "2.0.0-alpha1"
+        versionCode = 14
+        versionName = "2.1.0-alpha1"
 
     }
 
@@ -81,6 +81,8 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.media3.ui.compose.material3)
     implementation(libs.kotlinx.coroutines)
     implementation("com.google.zxing:core:3.5.3")

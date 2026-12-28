@@ -221,14 +221,42 @@ async function connect(code) {
 }
 el('pair').onsubmit = e => { e.preventDefault(); connect(el('code').value); };
 el('pick').onclick = () => el('file').click();
-el('file').onchange = () => {
+// Local metadata is advisory. The receiver still validates the completed file.
+function readLength(file) {
+  return new Promise(resolve=>{
+    const media=document.createElement('video'),url=URL.createObjectURL(file);
+    let complete=false;
+    function finish(value){
+      if(complete)return;
+      complete=true;clearTimeout(limit);
+      media.removeAttribute('src');media.load();URL.revokeObjectURL(url);
+      resolve(value)
+    }
+    const limit=setTimeout(()=>finish(NaN),2200);
+    media.preload='metadata';media.muted=true;
+    media.onloadedmetadata=()=>finish(media.duration);
+    media.onerror=()=>finish(NaN);
+    media.src=url
+  })
+}
+let selection=0;
+el('file').onchange = async () => {
+  const request=++selection;
   const f = el('file').files[0];
   if (!f) return;
   if (!f.size || !/\.(mp4|mov|m4v)$/i.test(f.name)) return choose('请选择非空的 MP4、MOV 或 M4V 文件。');
   if (f.size > state.max) return choose('文件超过 256 MiB，请选择短片。');
+  selected=null;
+  text('fileName',f.name);
+  show('panel',true);
+  progress(0,f.size);
+  show('send',false);
+  text('message','正在本机检查视频时长…');
+  const duration=await readLength(f);
+  if(request!==selection||!state||el('file').files[0]!==f)return;
+  if(Number.isFinite(duration)&&duration>600)return choose('视频超过 10 分钟，请重新选择短片。');
   selected = f;
   transfer = id();
-  text('fileName',f.name);
   text('message','');
   text('pick','重新选择');
   el('pick').className = 'secondary';

@@ -36,6 +36,7 @@ class VideoPipeline {
     private var uTexMatrix = 0
     private val texMatrix = FloatArray(16)
     private var hasFrame = false
+    @Volatile internal var firstFrames: FirstFrames? = null
 
     @Volatile private var surfaceTexture: SurfaceTexture? = null
     @Volatile var inputSurface: Surface? = null; private set
@@ -171,10 +172,15 @@ class VideoPipeline {
         val display = attachedDisplay ?: return
         if (!hasFrame || !running) return
         // Repaint an idle source too. A static slide might never send another frame.
+        val timing = firstFrames
         if (!display.isValid || !render(display, if (newFrame) st.timestamp else 0L)) {
             retryDisplay(display)
         } else synchronized(lock) {
-            if (pendingDisplay === display) retries = 0
+            if (pendingDisplay === display) {
+                retries = 0
+                if (timing != null && timing.submitted == null && running && display.isValid)
+                    timing.displayed(SystemClock.elapsedRealtime())
+            }
         }
     }
 

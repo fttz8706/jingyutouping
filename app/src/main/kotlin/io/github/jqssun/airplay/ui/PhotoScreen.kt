@@ -7,6 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +53,7 @@ private fun isPhoto(bytes: ByteArray): Boolean {
 @Composable
 fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
+    val gate = LocalQuickGate.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = LocalView.current
     var server by remember(ip) { mutableStateOf<PhotoServer?>(null) }
@@ -57,7 +61,10 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
     var failure by remember(ip) { mutableStateOf(false) }
     DisposableEffect(lifecycle, view) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) leave()
+            if (event == Lifecycle.Event.ON_STOP) {
+                server?.retire()
+                leave()
+            }
         }
         lifecycle.addObserver(observer)
         view.keepScreenOn = true
@@ -66,8 +73,8 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
             view.keepScreenOn = false
         }
     }
-    LaunchedEffect(ip) {
-        if (ip.isEmpty()) return@LaunchedEffect
+    WhileToolOpen(ip) {
+        if (ip.isEmpty()) return@WhileToolOpen
         var instance: PhotoServer? = null
         try {
             val page = withContext(Dispatchers.IO) { ctx.assets.open("album.html").bufferedReader().use { it.readText() } }
@@ -78,6 +85,7 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
                 channel.start(12000, true)
                 qr(channel.address + "#" + channel.code)
             }
+            gate?.handOff(io.github.jqssun.airplay.discovery.QuickTask.PHOTO, channel.address + "/#" + channel.code)
             server = channel
             awaitCancellation()
         } catch (e: CancellationException) {
@@ -93,6 +101,40 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
     }
     val channel = server
     val slide = channel?.slide?.collectAsState()?.value
+    val invitation = channel?.guestKey?.collectAsState()?.value
+    LaunchedEffect(channel, invitation) {
+        if (channel != null && invitation != null) {
+            while (isActive) {
+                channel.expireGuests()
+                delay(1_000)
+            }
+        }
+    }
+    val guestCode by key(channel, invitation) {
+        produceState<Bitmap?>(null) {
+            if (channel != null && invitation != null) {
+                value = withContext(Dispatchers.IO) { qr(channel.address + "#" + invitation) }
+            }
+        }
+    }
+    if (channel != null && invitation != null && slide?.count == 0) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
+        Bay()
+        Row(Modifier.fillMaxSize().padding(horizontal = 76.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 36.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("相册    /    访客投稿", color = Apricot, fontSize = 18.sp)
+                Text("扫码提交照片", color = Color.White, fontSize = 34.sp)
+                Note("请在同一家庭网络使用。照片先由主人在手机上审核，确认后才会展示。")
+                Note("还有 ${slide.pending.size} 张待审核。邀请开启 10 分钟后自动结束。")
+                CastButton("结束投稿并清空待审", Icons.Rounded.Close, Modifier.focusRequester(focus)) {
+                    channel.closeGuests()
+                }
+            }
+            guestCode?.let { QrImage(it, "访客投稿二维码", Modifier.size(234.dp)) }
+        }
+        return
+    }
     if (channel == null || slide == null || slide.count == 0) {
         Bay()
         Row(Modifier.fillMaxSize().padding(horizontal = 76.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +151,7 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
                     Note("连接同一局域网。用 iPhone 相机扫码，或在 Mac 浏览器打开下方地址并输入配对码。")
                     Text(channel.address, color = Color.White, fontSize = 22.sp)
                     Text("配对码   " + channel.code.chunked(3).joinToString(" "), color = Apricot, fontSize = 22.sp)
-                    Note("仅在可信网络使用。按返回键退出并清空相册。")
+                    Note("配对后可在手机上整理照片或邀请访客投稿。按返回键退出并清空相册。")
                 }
             }
             code?.let {
@@ -119,7 +161,9 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
         }
         return
     }
-    key(channel) { PhotoViewer(channel.album, slide) }
+    key(channel) {
+        PhotoViewer(channel.album, slide, if (invitation != null) channel::closeGuests else null, guestCode)
+    }
 }
 
 // Bound native decodes even if the user rapidly skips across many 2-megapixel pictures.
@@ -127,7 +171,13 @@ private val photoDecoder = Dispatchers.Default.limitedParallelism(1)
 private data class DecodedPhoto(val id: Long, val revision: Long, val rotation: Int, val bitmap: Bitmap?)
 
 @Composable
-internal fun PhotoViewer(album: PhotoAlbum, slide: Slide) {
+internal fun PhotoViewer(
+    album: PhotoAlbum, slide: Slide, endGuests: (() -> Unit)? = null, guestCode: Bitmap? = null
+) {
+    var zoom by remember(slide.photoId, slide.auto, slide.rotation) { mutableStateOf(false) }
+    var dx by remember(zoom) { mutableFloatStateOf(0f) }
+    var dy by remember(zoom) { mutableFloatStateOf(0f) }
+    BackHandler(enabled = zoom) { zoom = false }
     val focus = remember { FocusRequester() }
     var menu by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
@@ -169,6 +219,17 @@ internal fun PhotoViewer(album: PhotoAlbum, slide: Slide) {
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus)
         .onPreviewKeyEvent { e ->
             if (menu || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (zoom) {
+                when (e.key) {
+                    Key.DirectionLeft -> dx = (dx + .1f).coerceAtMost(.5f)
+                    Key.DirectionRight -> dx = (dx - .1f).coerceAtLeast(-.5f)
+                    Key.DirectionUp -> dy = (dy + .1f).coerceAtMost(.5f)
+                    Key.DirectionDown -> dy = (dy - .1f).coerceAtLeast(-.5f)
+                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> if (e.nativeKeyEvent.repeatCount == 0) zoom = false
+                    else -> return@onPreviewKeyEvent false
+                }
+                return@onPreviewKeyEvent true
+            }
             if (e.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent false
             when (e.key) {
                 Key.DirectionLeft -> album.change("prev")
@@ -185,7 +246,19 @@ internal fun PhotoViewer(album: PhotoAlbum, slide: Slide) {
         }.focusable(), contentAlignment = Alignment.Center) {
         if (ready && image == null) Note("无法显示此照片，按右键跳过或按上键移除。")
         image?.let { bitmap ->
-            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
+                if (zoom) {
+                    scaleX = 2f
+                    scaleY = 2f
+                    translationX = size.width * dx
+                    translationY = size.height * dy
+                } else {
+                    scaleX = 1f
+                    scaleY = 1f
+                    translationX = 0f
+                    translationY = 0f
+                }
+            }, contentAlignment = Alignment.Center) {
                 // Fit to swapped bounds before a quarter turn to keep every edge on screen.
                 val bounds = if (angle % 180 == 0) Modifier.fillMaxSize()
                     else Modifier.requiredSize(maxHeight, maxWidth)
@@ -194,7 +267,19 @@ internal fun PhotoViewer(album: PhotoAlbum, slide: Slide) {
             }
         }
         if (menu) {
-            AlbumSettings(album, slide) { menu = false }
+            if (endGuests != null && guestCode != null) {
+                Column(Modifier.align(Alignment.CenterStart).padding(start = 106.dp)
+                    .background(Color(0xf807152a), RoundedCornerShape(18.dp)).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("扫码投稿  ·  主人审核后展示", color = Color.White, fontSize = 17.sp)
+                    QrImage(guestCode, "访客投稿二维码", Modifier.size(220.dp))
+                    Text("已有 ${slide.pending.size} 张待审核", color = Apricot, fontSize = 15.sp)
+                }
+            }
+            AlbumSettings(album, slide, endGuests, { menu = false; zoom = true }) { menu = false }
+        } else if (zoom) {
+            Text("照片细节    ·    方向键移动    ·    确认还原", Modifier.align(Alignment.BottomCenter)
+                .padding(20.dp).background(Color(0xbf08162d)).padding(9.dp), color = Color.White, fontSize = 14.sp)
         } else if (showControls) {
             val play = when {
                 slide.count == 1 -> "可继续添加照片"
@@ -210,7 +295,7 @@ internal fun PhotoViewer(album: PhotoAlbum, slide: Slide) {
 }
 
 @Composable
-private fun BoxScope.AlbumSettings(album: PhotoAlbum, slide: Slide, close: () -> Unit) {
+private fun BoxScope.AlbumSettings(album: PhotoAlbum, slide: Slide, endGuests: (() -> Unit)?, zoom: () -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
     var confirm by remember(slide.photoId) { mutableStateOf(false) }
     LaunchedEffect(Unit) { first.requestFocusUntilLanded() }
@@ -219,7 +304,7 @@ private fun BoxScope.AlbumSettings(album: PhotoAlbum, slide: Slide, close: () ->
     }
     val available = String.format(Locale.ROOT, "%.1f", (slide.maxBytes - slide.usedBytes) / 1048576.0)
     Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(364.dp)
-        .background(Color(0xf807152a)).padding(horizontal = 26.dp),
+        .background(Color(0xf807152a)).verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
         Text("轮播设置", fontSize = 26.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
         Text("${slide.count} / ${PhotoAlbum.LIMIT} 张    ·    可用 $available MiB", fontSize = 15.sp, color = Apricot)
@@ -247,6 +332,9 @@ private fun BoxScope.AlbumSettings(album: PhotoAlbum, slide: Slide, close: () ->
             } else if (album.change("remove", slide.photoId)) close()
         }
         CastButton("返回照片", Icons.Rounded.ChevronRight, full, onClick = close)
+        CastButton("查看照片细节", Icons.Rounded.Add, full, onClick = zoom)
+        if (endGuests != null) CastButton("结束投稿并清空待审", Icons.Rounded.Close, full,
+            detail = "${slide.pending.size} 张待审核", onClick = endGuests)
         Note("按确认键切换设置。只影响电视相册，手机和电脑里的原图保持不变。")
     }
 }

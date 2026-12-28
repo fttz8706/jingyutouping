@@ -27,18 +27,24 @@ h2{font-size:16px;margin:26px 0 6px}footer{border-top:1px solid #ffffff20;paddin
 <header><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="#ffc499" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 12V7q0-3 3-3h18q3 0 3 3v13q0 3-3 3h-7M3 16a10 10 0 0 1 10 10M3 21a5 5 0 0 1 5 5"/><circle cx="3" cy="26" r=".7"/></svg>镜屿投屏<span>连接诊断</span></header>
 <section><small id="status">本地连接已建立</small>
 <h1 id="heading">这台设备可以访问电视</h1>
-<p>检测电视到这台设备的传输表现。每次约使用 768 KiB 局域网流量，无需访问互联网。</p></section>
+<p>先检测电视发往手机的速度，再按需反向测试。每个方向使用 768 KiB 局域网流量。</p></section>
 <div class="panel">
 <div class="metrics">
 <div><div class="label">请求用时</div><div class="reading"><b id="delay">—</b><em>ms</em></div></div>
-<div><div class="label">短时传输速度</div><div class="reading"><b id="speed">—</b><em>Mbps</em></div></div>
+<div><div class="label">电视 → 手机</div><div class="reading"><b id="speed">—</b><em>Mbps</em></div></div>
 </div>
 <progress max="9" value="0" aria-label="检测进度"></progress>
 <p id="detail" role="status">共 6 次请求和 3 次短传输。检测期间请保持此页面在前台。</p>
 <button id="run">开始检测</button>
+<div id="reverse" hidden>
+<h2>手机 → 电视</h2>
+<div class="reading"><b id="up">—</b><em>Mbps</em></div>
+<p id="upHint" role="status">模拟手机发送数据，不读取文件。短测结果不能直接反映镜像延迟。</p>
+<button id="upload">反向检测</button>
+</div>
 </div>
 <h2>投屏列表里没有电视？</h2>
-<p>请在电视「连接诊断」里刷新设备广播。若仍找不到，请检查路由器的设备隔离和组播设置。</p>
+<p>网页能打开只说明两端可以互访。请分别核对屏幕镜像与音乐列表，再在电视「连接诊断」里刷新设备广播。若仍找不到，请检查路由器的设备隔离和组播设置。</p>
 <footer>结果包含浏览器和电视处理时间，仅供排查本地网络。测试不控制投屏，电视退出诊断或两分钟后链接失效。</footer>
 </main>
 <script nonce="__NONCE__">
@@ -50,18 +56,22 @@ async function measure(kind, bytes) {
   try {
     const start = performance.now();
     const result = await fetch(location.pathname + '/' + kind, {
+      ...(kind==='up'?{method:'POST',headers:{'X-Probe':'synthetic'},body:new Uint8Array(262144)}:{}),
       signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error'
     });
     if (result.status === 403) throw new Error('limit');
     if (!result.ok || (await result.arrayBuffer()).byteLength !== bytes) throw new Error('response');
     const elapsed = Math.max(1, performance.now() - start);
-    progress.value++;
+    if(kind!=='up')progress.value++;
     return elapsed;
   } finally { clearTimeout(timeout); }
 }
 $('run').onclick = async () => {
   if ($('run').disabled) return;
   $('run').disabled = true;
+  $('reverse').hidden = true;
+  $('up').textContent='—';
+  $('upHint').textContent='使用测试数据，不读取文件。短测结果不能直接反映镜像延迟。';
   $('run').textContent = '正在检测…';
   $('heading').textContent = '正在检查本地网络';
   $('status').textContent = '请保持电视诊断页打开';
@@ -79,6 +89,7 @@ $('run').onclick = async () => {
     const speed = 3*262144*8/(total*1000);
     $('speed').textContent = speed.toFixed(speed<100 ? 1 : 0);
     $('heading').textContent = '局域网检测完成';
+    $('reverse').hidden=false;
     $('status').textContent = '9 次请求均成功';
     $('detail').textContent = '请求用时为中位数，范围 ' + Math.round(samples[0]) + '–' +
       Math.round(samples[5]) + ' ms。若投屏卡顿，可换用 5 GHz Wi-Fi 或给电视接网线后对比。';
@@ -90,6 +101,25 @@ $('run').onclick = async () => {
     $('run').disabled = false;
     $('run').textContent = '重新检测';
   }
+};
+$('upload').onclick=async()=>{
+  if($('run').disabled||$('reverse').hidden)return;
+  $('run').disabled=$('upload').disabled=true;
+  $('up').textContent='—';
+  try{
+    let elapsed=0;
+    for(let i=1;i<=3;i++){
+      $('upHint').textContent='正在发送测试数据 '+i+' / 3';
+      elapsed+=await measure('up',2)
+    }
+    const mbps=3*262144*8/(1000*elapsed);
+    $('up').textContent=mbps.toFixed(mbps<100?1:0);
+    $('upHint').textContent=mbps<Number($('speed').textContent)*0.5?
+      '本次手机发送明显较慢。靠近路由器复测，仍卡顿可在电视上试用一次兼容模式。':
+      '反向检测完成。若只有一个视频播不了，请先用电视上的音画样片排查。'
+  }catch(e){
+    $('upHint').textContent=e.message==='limit'?'反向测试流量已用完，请重新扫码。':'未收到电视确认，请检查连接后重试。'
+  }finally{$('run').disabled=$('upload').disabled=false}
 };
 </script>
 </html>

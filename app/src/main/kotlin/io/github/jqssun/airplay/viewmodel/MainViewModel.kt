@@ -225,6 +225,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     val mirrorReport = _mirrorReport.asStateFlow()
     val decoderSummary get() = service?.videoRenderer?.decoderSummary.orEmpty()
+    private val _compatibility = MutableStateFlow(false)
+    val compatibility = _compatibility.asStateFlow()
+    private val _stayAvailable = MutableStateFlow(false)
+    val stayAvailable = _stayAvailable.asStateFlow()
+    internal fun temporaryCompatibility(enable: Boolean) = service?.setCompatibilityOnce(enable) == true
+    internal fun extendReception(enable: Boolean) = service?.setBackgroundWindow(enable) == true
+    internal val receiverBinding = receiver.asStateFlow()
+    internal val localChecks = io.github.jqssun.airplay.service.LocalChecks()
+
     fun refreshDiscovery() { service?.refreshDiscovery() }
 
     fun applyProfile(size: String, fps: Int, adaptive: Int, codec: String) {
@@ -267,7 +276,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 merge<Any?>(
-                    svc.serverState, svc.discovery, svc.startupIssue, svc.mirrorReports,
+                    svc.compatibility, svc.stayAvailable, svc.serverState, svc.discovery, svc.startupIssue, svc.mirrorReports,
                     svc.diagnostics.reports, svc.connectionCount, svc.casting, svc.prompt,
                     svc.waitingForNext, svc.videoAspect, svc.videoResolution, svc.audioOnly,
                     svc.musicSleep, svc.mirroringActive, svc.trackInfo, svc.videoPlaySeq,
@@ -282,6 +291,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun unbindService() {
         receiver.value = null
         resetTransport()
+        _compatibility.value = false
+        _stayAvailable.value = false
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
         _discovery.value = Discovery()
@@ -444,6 +455,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateFromService() {
         service?.let {
+            _compatibility.value = it.compatibility.value
+            _stayAvailable.value = it.stayAvailable.value
             _serverState.value = it.serverState.value
             _discovery.value = it.discovery.value
             _startupIssue.value = it.startupIssue.value

@@ -1,6 +1,6 @@
 # 来源与改动
 
-镜屿投屏 2.0.0-alpha1，2026-12-26。发行许可证为 GPL-3.0，完整文本见 LICENSE。镜屿投屏独立开发和维护，与 Apple、小米和上游项目无官方关联。
+镜屿投屏 2.1.0-alpha1，2026-12-28。发行许可证为 GPL-3.0，完整文本见 LICENSE。镜屿投屏独立开发和维护，与 Apple、小米和上游项目无官方关联。
 
 ## 电视接收端
 
@@ -20,6 +20,13 @@ for abi in armeabi-v7a arm64-v8a x86_64; do
   done
 done
 ```
+
+## 2.1.0-alpha1 改动
+
+新增双向局域网检测、镜像首帧分段记录、限时兼容试用、自检及单次报告。媒体库增加服务发现、字幕匹配与校时、音轨偏好、播放速度、片段循环、连播控制与已看标记。相册增加本地整理、邀请和审核。新增手机工具、视频直链、UPnP AV 媒体播放设备试用、免打扰和临时后台接收。内置试播使用本项目已有的音画同步视频、字幕和双音轨视频，来源保留在 docs 目录。沿用原生接收库。
+
+- [OkHttp 5.5.1](https://github.com/square/okhttp) 和 [Okio 3.18.1](https://github.com/square/okio)，Square 及贡献者。新增 AndroidX Media3 数据源组件 `media3-datasource-okhttp` 1.11.1，均采用 [Apache License 2.0](docs/licenses/Apache-2.0.txt)。
+- UPnP AV 接收端依据公开设备和服务规范实现。仅开发测试使用的 Python 控制端、浏览器自动化工具和临时 SMB 服务不随 APK 分发。
 
 ## 2.0.0-alpha1 改动
 

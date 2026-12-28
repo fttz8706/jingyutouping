@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import io.github.jqssun.airplay.Prefs
+import io.github.jqssun.airplay.discovery.QuickTask
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
 import io.github.jqssun.airplay.ui.theme.*
@@ -36,7 +37,7 @@ import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.first
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR }
 
 private enum class Quality(val label: String, val size: String, val fps: Int, val cushion: Int, val codec: String, val tip: String) {
     STEADY("省带宽", "1280x720", 30, 4, Prefs.OFF, "兼容模式 · H.264，关闭厂商低延迟选项"),
@@ -124,6 +125,15 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val size by vm.pref(Prefs.RESOLUTION).collectAsState()
     val fps by vm.pref(Prefs.MAX_FPS).collectAsState()
     val conns by vm.connectionCount.collectAsState()
+    val trial by vm.compatibility.collectAsState()
+    val extended by vm.stayAvailable.collectAsState()
+    val quiet by vm.pref(Prefs.QUIET_LOCAL).collectAsState()
+    val receiver by vm.receiverBinding.collectAsState()
+    var quick by remember { mutableStateOf(false) }
+    var viaQuick by remember { mutableStateOf(false) }
+    var onceQuiet by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var parents by remember { mutableStateOf(emptyList<Page>()) }
     val current = Quality.entries.firstOrNull { it.size == size && it.fps == fps } ?: Quality.DAILY
     var page by remember { mutableStateOf(Page.HOME) }
     var last by remember { mutableStateOf(Page.HELP) }
@@ -146,21 +156,40 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         ready && waitingForNext -> "已断开，等待下一台设备"
         else -> discovery.summary
     }
+    val localPage = page in listOf(Page.PHOTO, Page.CLIP, Page.LIBRARY, Page.LINK, Page.DMR, Page.HEALTH)
     fun open(next: Page) {
         if (page == Page.HOME) last = next
+        if (page != Page.QUICK) parents = parents + page
+        if (next == Page.QUICK) {
+            quick = true
+            viaQuick = true
+        }
+        notice = null
         returningFrom = null
         page = next
     }
     fun back() {
-        returningFrom = page
-        page = when (page) {
-            Page.NAME, Page.NETWORK, Page.DEVICES -> Page.SETTINGS
-            Page.CHECK, Page.REPORTS -> Page.NETWORK
-            Page.SYNC, Page.SMOOTH -> Page.QUALITY
-            else -> Page.HOME
-        }
+        returningFrom = if (viaQuick) Page.QUICK else page
+        if (localPage) onceQuiet = false
+        quick = false
+        viaQuick = false
+        notice = null
+        page = parents.lastOrNull() ?: Page.HOME
+        if (parents.isNotEmpty()) parents = parents.dropLast(1)
     }
     BackHandler(page != Page.HOME) { back() }
+    val gate = rememberGate(link.ip, quick, choose = {
+        if (page == Page.QUICK) back() else quick = false
+    }, expire = {
+        if (page == Page.QUICK) back() else quick = false
+    })
+    // The user explicitly enters the dedicated renderer. Keep competing sources out until they leave.
+    val protectLocal = localPage && (quiet || onceQuiet || page == Page.DMR)
+    DisposableEffect(receiver, protectLocal) {
+        val owner = receiver
+        val token = if (protectLocal) owner?.suspendForLocal() else null
+        onDispose { if (token != null) owner?.resumeAfterLocal(token) }
+    }
     // A TV can open in touch mode before the first remote key arrives. Wait for the
     // window once per page, without moving focus when discovery or startup completes.
     val window = LocalWindowInfo.current
@@ -170,7 +199,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             touchscreen == Configuration.TOUCHSCREEN_NOTOUCH || navigation == Configuration.NAVIGATION_DPAD
     }
     LaunchedEffect(page) {
-        if (page in listOf(Page.PHOTO, Page.CHECK, Page.LIBRARY, Page.CLIP, Page.REPORTS)) return@LaunchedEffect
+        if (page in listOf(Page.PHOTO, Page.CHECK, Page.LIBRARY, Page.CLIP, Page.REPORTS,
+                Page.HEALTH, Page.QUICK, Page.LOCAL_ISSUES, Page.DMR, Page.LINK)) return@LaunchedEffect
         if (remote) {
             snapshotFlow { window.isWindowFocused }.first { it }
             if (input.inputMode == InputMode.Touch) input.requestInputMode(InputMode.Keyboard)
@@ -179,11 +209,36 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     }
     if (page == Page.REPORTS) {
         val reports by vm.recentReports.collectAsState()
-        ReportScreen(reports, vm::clearReports) { back() }
+        ReportScreen(reports, vm::clearReports, link.ip, trial, vm::temporaryCompatibility) { back() }
+        return@TelevisionFrame
+    }
+    if (page == Page.HEALTH) {
+        HealthCheck { back() }
+        return@TelevisionFrame
+    }
+    if (page == Page.LOCAL_ISSUES) {
+        LocalIssues(vm.localChecks, link.ip) { back() }
+        return@TelevisionFrame
+    }
+    if (page == Page.QUICK) {
+        QuickScreen(gate, link.ip, ::back) { task ->
+            open(when (task) {
+                QuickTask.PHOTO -> Page.PHOTO
+                QuickTask.CLIP -> Page.CLIP
+                QuickTask.CHECK -> Page.CHECK
+                QuickTask.LINK -> Page.LINK
+            })
+        }
+        return@TelevisionFrame
+    }
+    if (page == Page.LINK || page == Page.DMR) {
+        CompositionLocalProvider(LocalQuickGate provides gate) {
+            NetworkVideo(link.ip, display, page == Page.DMR, ::back)
+        }
         return@TelevisionFrame
     }
     if (page == Page.CLIP) {
-        ClipScreen(link.ip, display) { back() }
+        CompositionLocalProvider(LocalQuickGate provides gate) { ClipScreen(link.ip, display) { back() } }
         return@TelevisionFrame
     }
     if (page == Page.LIBRARY) {
@@ -191,11 +246,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         return@TelevisionFrame
     }
     if (page == Page.CHECK) {
-        LinkCheck(link.ip) { back() }
+        CompositionLocalProvider(LocalQuickGate provides gate) { LinkCheck(link.ip) { back() } }
         return@TelevisionFrame
     }
     if (page == Page.PHOTO) {
-        PhotoScreen(link.ip, name) { back() }
+        CompositionLocalProvider(LocalQuickGate provides gate) { PhotoScreen(link.ip, name) { back() } }
         return@TelevisionFrame
     }
     Bay()
@@ -206,7 +261,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Spacer(Modifier.width(10.dp))
             Text("镜屿投屏", fontSize = 20.sp, color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             Spacer(Modifier.width(10.dp))
-            Text("2.0 预览", Modifier.background(Color(0x27c6ddf4), RoundedCornerShape(6.dp))
+            Text("2.1 预览", Modifier.background(Color(0x27c6ddf4), RoundedCornerShape(6.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp), color = Mist, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             Icon(if (link.ip.isEmpty()) Icons.Rounded.WifiOff else if (link.wired) Icons.Rounded.Lan else Icons.Rounded.Wifi,
@@ -234,6 +289,9 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             !running -> "启动接收后，即可从 iPhone 或 Mac 投屏。"
             link.checked && link.ip.isEmpty() -> "请将电视和发送设备连接到同一局域网。"
             waitingForNext -> "在下一台 iPhone 或 Mac 的控制中心选择这台电视"
+            trial -> "下次镜像将试用 720p · 30 帧 · H.264，断开后恢复原设置"
+            onceQuiet -> "下次本地播放免打扰    ·    退出播放后恢复接收"
+            extended -> "离开后保留接收 30 分钟    ·    可在「更多工具」取消"
             automatic && report.limit != null && conns == 0 ->
                 "自动画质已开启    ·    当前镜像上限 ${report.limit?.label}"
             advice != null && current != Quality.STEADY -> "上次$advice，建议在「画质」中选择省带宽"
@@ -280,9 +338,10 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     if (page == Page.HOME) return@TelevisionFrame
     Box(Modifier.fillMaxSize().background(Color(0x50031128)))
     Column(Modifier.fillMaxHeight().width(455.dp).align(Alignment.CenterEnd)
-        .background(Color(0xfc0c1c34)).padding(30.dp),
+        .background(Color(0xfc0c1c34)).verticalScroll(key(page) { rememberScrollState() }).padding(30.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val heading = when (page) {
+            Page.TOOLS -> "更多工具"
             Page.QUALITY -> "镜像画质"
             Page.SETTINGS -> "投屏设置"
             Page.DEVICES -> "设备切换与配对"
@@ -303,10 +362,14 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             else Modifier
         when (page) {
             Page.HELP -> {
+                CastButton("手机工具    ·    统一扫码", Icons.Rounded.Devices, child(Page.QUICK, true).fillMaxWidth(),
+                    detail = "照片、单部短片、局域网检测、视频直链") { if (grant) onLocalNetwork() else open(Page.QUICK) }
+                CastButton("找不到电视？", Icons.Rounded.Wifi, child(Page.NETWORK)) { open(Page.NETWORK) }
+                CastButton("更多工具", Icons.Rounded.Tune, child(Page.TOOLS)) { open(Page.TOOLS) }
                 Tip(Icons.Rounded.Devices, "整屏镜像", "iPhone 从右上角下拉，Mac 点击菜单栏的控制中心。打开屏幕镜像，选择「$display」。")
                 Tip(Icons.Rounded.Movie, "视频和音乐", "播放时轻点隔空播放图标，选择这台电视。没有入口时可尝试屏幕镜像。")
                 Tip(Icons.Rounded.PhotoLibrary, "照片和短片", "在首页选择照片轮播或扫码发视频。用 iPhone 扫码，或在 Mac 打开电视显示的网址。")
-                CastButton("知道了", Icons.Rounded.Check, Modifier.focusRequester(focus)) { back() }
+                CastButton("知道了", Icons.Rounded.Check) { back() }
             }
             Page.QUALITY -> {
                 Quality.entries.forEach { q ->
@@ -368,7 +431,37 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     last = Page.HELP
                     back()
                 }
-                Note("镜屿投屏 2.0 预览   ·   基于 UxPlay   ·   GPLv3")
+                CastButton("更多工具", Icons.Rounded.Tune, child(Page.TOOLS).fillMaxWidth(),
+                    detail = "手机工具、DLNA、免打扰与临时后台接收") { open(Page.TOOLS) }
+                Note("镜屿投屏 2.1 预览   ·   基于 UxPlay   ·   GPLv3")
+            }
+            Page.TOOLS -> {
+                CastButton("手机工具    ·    统一扫码", Icons.Rounded.Devices, child(Page.QUICK, true).fillMaxWidth(),
+                    detail = "在手机上选择任务，电视确认后打开") { if (grant) onLocalNetwork() else open(Page.QUICK) }
+                CastButton("播放视频直链", Icons.Rounded.Movie, child(Page.LINK).fillMaxWidth(),
+                    detail = "用手机提交自己的 HTTPS MP4 地址") { if (grant) onLocalNetwork() else open(Page.LINK) }
+                CastButton("DLNA 接收    ·    试用", Icons.Rounded.Tv, child(Page.DMR).fillMaxWidth(),
+                    detail = "本页临时暂停空闲 AirPlay，退出后恢复") {
+                    when {
+                        grant -> onLocalNetwork()
+                        conns > 0 -> notice = "请先结束当前的 AirPlay 连接，再开启 DLNA。"
+                        else -> open(Page.DMR)
+                    }
+                }
+                CastButton("本地播放免打扰", Icons.Rounded.Lock, Modifier.fillMaxWidth(),
+                    detail = "播放时暂停空闲接收，退出后恢复",
+                    trailing = if (quiet) "每次" else if (onceQuiet) "仅下次" else "关") {
+                    when {
+                        quiet -> vm.set(Prefs.QUIET_LOCAL, false)
+                        onceQuiet -> { vm.set(Prefs.QUIET_LOCAL, true); onceQuiet = false }
+                        else -> onceQuiet = true
+                    }
+                }
+                CastButton("离开后保留接收", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(),
+                    detail = "仅本次，30 分钟后停止空闲接收", trailing = if (extended) "已开启" else "关") {
+                    notice = if (vm.extendReception(!extended)) null else "请先回到首页启动接收。"
+                }
+                Note(notice ?: "后台只保留 AirPlay，可能需要手动返回镜屿查看画面。离开工具页会立即结束网页授权。")
             }
             Page.DEVICES -> {
                 CastButton("防抢投", Icons.Rounded.Devices, first,
@@ -403,7 +496,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 Note("$networkType    ${link.ip.ifEmpty { "未获取到 IPv4 地址" }}\n" +
                     "屏幕镜像    ${discovery.mirror?.label ?: missing}\n" +
                     "音乐接收    ${discovery.music?.label ?: missing}\n" +
-                    "镜像解码    ${if (running) vm.decoderSummary else "未启动"}")
+                    "镜像解码    ${if (running) vm.decoderSummary.ifBlank { "尚未取得" } else "未启动"}")
                 Note(when {
                     grant -> "请允许局域网访问，再进行连接测试。"
                     starting -> "正在准备接收器，请稍候。"
@@ -415,12 +508,22 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 CastButton(if (grant) "允许访问" else "扫码测试连接", Icons.Rounded.Wifi,
                     child(Page.CHECK, true)) { if (grant) onLocalNetwork() else open(Page.CHECK) }
                 CastButton("投屏报告与电视资源", Icons.Rounded.Speed, child(Page.REPORTS)) { open(Page.REPORTS) }
+                CastButton("本机音画体检", Icons.Rounded.Movie, child(Page.HEALTH)) { open(Page.HEALTH) }
+                CastButton("本地播放问题", Icons.Rounded.Tune, child(Page.LOCAL_ISSUES)) { open(Page.LOCAL_ISSUES) }
+                if (running) CastButton(if (trial) "取消兼容试用" else "下次镜像试用兼容模式", Icons.Rounded.Speed,
+                    Modifier.fillMaxWidth(), detail = "仅试一次 720p · 30 帧 · H.264") {
+                    notice = if (vm.temporaryCompatibility(!trial)) "正在更新接收设置，请稍后从设备重新连接。"
+                        else "请等当前连接结束后再试。"
+                }
+                notice?.let { Note(it) }
                 if (running) CastButton("刷新设备广播", Icons.Rounded.Sensors) {
                     vm.refreshDiscovery()
                 }
                 CastButton(if (starting) "取消启动" else if (running) "重新启动接收" else "启动接收", Icons.Rounded.Refresh) {
                     if (grant) onLocalNetwork() else if (starting) vm.pauseReception() else if (running) vm.reconnect() else vm.startServer()
                     last = Page.HELP
+                    parents = emptyList()
+                    returningFrom = null
                     page = Page.HOME
                 }
             }

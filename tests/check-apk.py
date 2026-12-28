@@ -6,13 +6,16 @@ import struct
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-apk = root / "dist/JingyuCast-2.0.0-alpha1.apk"
+apk = root / "dist/JingyuCast-2.1.0-alpha1.apk"
 with zipfile.ZipFile(apk) as bundle:
     assert bundle.testzip() is None
-    assert bundle.read("assets/album.html") == (root/"app/src/main/assets/album.html").read_bytes()
-    assert bundle.read("assets/remote.html") == (root/"app/src/main/assets/remote.html").read_bytes()
-    assert bundle.read("assets/diagnostics.html") == (root/"app/src/main/assets/diagnostics.html").read_bytes()
-    assert bundle.read("assets/clip.html") == (root/"app/src/main/assets/clip.html").read_bytes()
+    for page in ("album", "remote", "diagnostics", "clip", "quick", "link", "report"):
+        name = f"assets/{page}.html"
+        assert bundle.read(name) == (root/"app/src/main"/name).read_bytes(), name
+    for demo in ("JingyuCast-Sync.mp4", "JingyuCast-Sync.srt", "JingyuCast-Tracks.mp4"):
+        name = "assets/demo/" + demo
+        assert bundle.read(name) == (root/"docs"/demo).read_bytes() == (root/"app/src/main"/name).read_bytes(), demo
+    print("7 browser pages and 3 local test files match the sources")
     dex = b''.join(bundle.read(f) for f in bundle.namelist() if f.endswith(".dex"))
     for cls in ("MainActivity", "service/AirPlayService", "bridge/NativeBridge", "photo/PhotoServer", "photo/PhotoAlbum", "ui/HarborKt", "renderer/PlaybackRecovery", "discovery/Publications", "discovery/LinkProbe", "renderer/MirrorHealth", "library/SmbLibrary", "library/MovieSource", "ui/LibraryScreenKt", "ui/LibraryMovieKt", "library/Subtitles", "library/MovieQueue", "library/MovieRemote", "ui/MovieControlsKt"):
         assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex
@@ -35,7 +38,17 @@ with zipfile.ZipFile(apk) as bundle:
     assert b"clip/ClipServer;" in dex and b"clip/ClipFile;" in dex and b"clip/ClipCache;" in dex
     assert b"ui/ClipScreenKt;" in dex and b"ui/ClipPlaybackKt;" in dex
     assert b"ClipServerTest" not in dex
-    assert b"LibraryLoopbackTest" not in dex
+    for cls in ("service/LocalChecks", "renderer/FirstFrames", "library/RepeatRange", "ui/ViewingControls",
+                "discovery/ShareDiscoveryKt", "discovery/OneTimeReport", "discovery/QuickGate",
+                "network/VideoLink", "network/VideoSourceKt", "network/NetworkSession", "network/LinkReceiver",
+                "network/RendererServer", "network/RendererDiscovery", "network/RendererEvents",
+                "ui/QuickScreenKt", "ui/NetworkVideoKt", "ui/ShareReportKt", "ui/HealthCheckKt"):
+        assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex, cls
+    assert b"Lokhttp3/OkHttpClient;" in dex
+    assert b"Landroidx/media3/datasource/okhttp/OkHttpDataSource;" in dex
+    for test in (b"LibraryLoopbackTest", b"HomeTvTest", b"LocalExperienceTest", b"RendererTest;",
+                 b"HomeFeaturesTest", b"RendererHarness", b"ToolsHarness"):
+        assert test not in dex, test
     assert not any(name.endswith(('.pem', '.jks', '.p12')) for name in bundle.namelist())
     bridge = (root/"app/src/main/kotlin/io/github/jqssun/airplay/bridge/NativeBridge.kt").read_text()
     methods = re.findall(r"external fun (\w+)\(", bridge)

@@ -141,7 +141,7 @@ class DeviceManagementTest {
         assertEquals(3, net.events.size)
     }
 
-    @Test fun diagnosisIsReadOnlyAndTransferIsBoundedPerVisit() {
+    @Test fun diagnosisLimitsSamplesAndRevokesTheEndpointBeforeTheSocketCloses() {
         val probe = LinkProbe("127.0.0.1", "test:__NONCE__")
         probe.start(5000, true)
         try {
@@ -163,6 +163,10 @@ class DeviceManagementTest {
             repeat(24) { assertEquals(262144, load("/sample", 200).size) }
             load("/sample", 403)
             load("/ping", 200)
+            probe.retire()
+            load("", 410)
+            load("/ping", 410)
+            load("/up", 410, "POST")
         } finally { probe.stop() }
     }
 }

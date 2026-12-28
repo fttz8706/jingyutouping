@@ -37,6 +37,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.*
+import io.github.jqssun.airplay.service.LocalProblem
 import kotlinx.coroutines.*
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.compose.ui.text.style.TextAlign
@@ -47,10 +48,14 @@ import java.util.UUID
 @OptIn(UnstableApi::class)
 @Composable
 internal fun LibraryMovie(
-    library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, hasNext: Boolean,
-    sidecar: Entry?, remote: RemoteLink, queue: MovieQueue, fromRemote: Boolean, select: (Entry) -> Unit,
-    finish: (ended: Boolean, skip: Boolean) -> Unit
+    library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, next: Entry?,
+    sidecars: List<CaptionFile>, remote: RemoteLink, queue: MovieQueue, fromRemote: Boolean,
+    autoplay: Boolean, speed: Float, updateSpeed: (Float) -> Unit, localIp: String, select: (Entry) -> Unit,
+    onRefresh: () -> Unit, onLogin: () -> Unit, finish: (advance: Boolean) -> Unit
 ) {
+    val hasNext = next != null
+    val viewing = remember { ViewingControls(speed, autoplay, updateSpeed) }
+    val checks = LocalCheckHistory.current
     val id = remember { item.identity(folder, library.account) }
     val point = remember { store.point(id) }
     var start by remember { mutableStateOf(if (point == 0L || fromRemote) point else null) }
@@ -61,6 +66,11 @@ internal fun LibraryMovie(
     var attempt by remember { mutableIntStateOf(0) }
     var resumePlaying by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var remedy by remember { mutableStateOf(LibraryAction.RETRY) }
+    var alternative by remember { mutableStateOf<MovieTrack?>(null) }
+    var retryAudio by remember { mutableStateOf<MovieTrack?>(null) }
+    var audioPreference by remember { mutableStateOf(store.preferredAudio) }
+    var textPreference by remember { mutableStateOf(store.preferredText) }
     val message = failure
     val position = start
     if (position == null || message != null) {
@@ -69,20 +79,36 @@ internal fun LibraryMovie(
             Column(Modifier.width(650.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 Text("家庭媒体库", color = Apricot, fontSize = 17.sp)
                 Text(item.name, color = Color.White, fontSize = 28.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (message != null) Note(message)
+                if (message != null) {
+                    Note(message)
+                    alternative?.let { track ->
+                        CastButton("改用兼容音轨", Icons.Rounded.Tune, Modifier.fillMaxWidth(),
+                            detail = track.name) {
+                            retryAudio = track
+                            alternative = null
+                            attempt++
+                            failure = null
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (message == null) {
                         CastButton("继续观看  ${clockTime(point)}", Icons.Rounded.PlayArrow,
                             Modifier.focusRequester(focus)) { start = point }
                         CastButton("从头播放", Icons.Rounded.Refresh) { start = 0L }
+                    } else if (remedy == LibraryAction.LOGIN) {
+                        CastButton("重新登录", Icons.Rounded.Tune, Modifier.focusRequester(focus), onClick = onLogin)
+                    } else if (remedy == LibraryAction.REFRESH) {
+                        CastButton("刷新目录", Icons.Rounded.Refresh, Modifier.focusRequester(focus), onClick = onRefresh)
                     } else {
                         val retryAt = if (position != null && position > 0) "从 ${clockTime(position)} 重试" else "重新播放"
                         CastButton(retryAt, Icons.Rounded.Refresh, Modifier.focusRequester(focus)) {
+                            alternative = null
                             attempt++
                             failure = null
                         }
                     }
-                    CastButton("返回目录", Icons.Rounded.Movie) { finish(false, false) }
+                    CastButton("返回目录", Icons.Rounded.Movie) { finish(false) }
                 }
             }
         }
@@ -94,15 +120,18 @@ internal fun LibraryMovie(
     var retry by remember { mutableIntStateOf(0) }
     var stats by remember { mutableStateOf(health.snapshot(0, recovery)) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
-    var captions by remember { mutableStateOf<Subtitles?>(null) }
-    var captionRead by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(CaptionMode.AUTO) }
+    var fileIndex by remember { mutableIntStateOf(sidecars.preferredFile(textPreference)) }
+    val sidecar = sidecars.getOrNull(fileIndex)
+    var captions by remember(sidecar) { mutableStateOf<Subtitles?>(null) }
+    var captionRead by remember(sidecar) { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(if (textPreference == "off") CaptionMode.OFF else CaptionMode.AUTO) }
     var size by remember { mutableIntStateOf(store.subtitleSize) }
     var backdrop by remember { mutableStateOf(store.subtitleBackground) }
     LaunchedEffect(sidecar) {
+        viewing.offset = 0
         if (sidecar != null) {
             captions = try {
-                withContext(Dispatchers.IO) { library.subtitles(folder, sidecar) }
+                withContext(Dispatchers.IO) { library.subtitles(folder, sidecar.entry) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { null }
@@ -110,6 +139,7 @@ internal fun LibraryMovie(
         captionRead = true
     }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    LeaveWhenHidden { player?.pause() }
     var current by remember { mutableLongStateOf(position) }
     var duration by remember { mutableLongStateOf(0) }
     var paused by remember { mutableStateOf(!resumePlaying) }
@@ -119,14 +149,24 @@ internal fun LibraryMovie(
     val done by rememberUpdatedState(finish)
     val audioTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_AUDIO) }
     val textTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_TEXT) }
+    LaunchedEffect(mode, textPreference, tracks) {
+        if (mode == CaptionMode.AUTO && tracks != Tracks.EMPTY && fileIndex < 0 && sidecars.isNotEmpty() &&
+            textPreference != "off" && textTracks.none { it.selected ||
+                it.language?.substringBefore('-') == textPreference?.substringBefore('-') }) {
+            // Missing language this episode. Allow automatic sidecar choice without changing the preference.
+            fileIndex = 0
+        }
+    }
     val useFile = mode == CaptionMode.FILE || mode == CaptionMode.AUTO && captions != null
+    LaunchedEffect(useFile, captions) { viewing.canAdjust = useFile && captions != null }
     val audioName by rememberUpdatedState(audioTracks.firstOrNull { it.selected }?.name
         ?: if (audioTracks.isEmpty()) "暂无可用音轨" else "自动")
     val captionName by rememberUpdatedState(when {
-        useFile -> "外挂 SRT"
+        sidecar != null && !captionRead -> "正在读取外挂字幕"
+        sidecar != null && mode == CaptionMode.FILE && captions == null -> "字幕不可用 · 确认键切换"
+        useFile -> sidecar?.label ?: "外挂 SRT"
         mode == CaptionMode.OFF -> "关闭"
         else -> textTracks.firstOrNull { it.selected }?.let { "内嵌 " + it.name } ?: when {
-            !captionRead && sidecar != null -> "正在读取外挂字幕"
             sidecar != null && captions == null -> "无法读取外挂字幕 · 确认键切换"
             textTracks.isNotEmpty() -> "关闭 · 确认键切换"
             else -> "暂无字幕"
@@ -135,27 +175,84 @@ internal fun LibraryMovie(
     fun changeAudio() {
         nextAudio(audioTracks)?.let {
             health.adjusted()
+            retryAudio = null
+            it.language?.let { tag -> audioPreference = tag; store.preferredAudio = tag }
             player?.selectMovieTrack(C.TRACK_TYPE_AUDIO, it)
         }
     }
+    fun prefer(audio: Boolean, tag: String?) {
+        val p = player ?: return
+        val type = if (audio) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+        val builder = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+        if (audio) {
+            retryAudio = null
+            audioPreference = tag
+            store.preferredAudio = tag
+            builder.setPreferredAudioLanguage(tag)
+        } else {
+            textPreference = tag
+            store.preferredText = tag
+            mode = if (tag == "off") CaptionMode.OFF else CaptionMode.AUTO
+            fileIndex = sidecars.preferredFile(tag)
+            builder.setTrackTypeDisabled(type, tag == "off").setPreferredTextLanguage(tag?.takeUnless { it == "off" })
+        }
+        p.trackSelectionParameters = builder.build()
+    }
     fun changeSubtitle() {
         val selected = textTracks.indexOfFirst { it.selected }
+        val atFile = fileIndex >= 0 && (mode == CaptionMode.FILE || mode == CaptionMode.AUTO && selected < 0 || useFile)
+        val nextFile = when {
+            atFile -> fileIndex + 1
+            mode == CaptionMode.OFF || selected < 0 -> 0
+            else -> -1
+        }
         val target = when {
-            useFile -> textTracks.firstOrNull()
-            mode == CaptionMode.OFF || selected < 0 -> if (captions == null) textTracks.firstOrNull() else null
+            nextFile in sidecars.indices -> null
+            atFile || mode == CaptionMode.OFF || selected < 0 -> textTracks.firstOrNull()
             else -> textTracks.getOrNull(selected + 1)
         }
+        fileIndex = nextFile.takeIf { it in sidecars.indices } ?: -1
         mode = when {
+            fileIndex >= 0 -> CaptionMode.FILE
             target != null -> CaptionMode.EMBEDDED
-            !useFile && captions != null && (mode == CaptionMode.OFF || selected < 0) -> CaptionMode.FILE
             else -> CaptionMode.OFF
         }
+        textPreference = when (mode) {
+            CaptionMode.OFF -> "off"
+            CaptionMode.FILE -> sidecars[fileIndex].language
+            else -> target?.language
+        }
+        store.preferredText = textPreference
         health.adjusted()
         player?.selectMovieTrack(C.TRACK_TYPE_TEXT, target)
     }
+    fun extra(action: String) {
+        viewing.apply(action, player?.tvPositionMs() ?: current)
+        if (action == "speed") player?.setPlaybackSpeed(viewing.speed)
+    }
+    val onExtra by rememberUpdatedState(::extra)
     val onAudio by rememberUpdatedState(::changeAudio)
     val onSubtitle by rememberUpdatedState(::changeSubtitle)
     val server = remote.server
+    val counting = viewing.countdown > 0
+    val countdownIp = remember(counting) { localIp }
+    LaunchedEffect(counting, localIp, next) {
+        if (!counting) return@LaunchedEffect
+        if (localIp != countdownIp || !Folder.isPrivateIp(localIp) || next == null) {
+            done(false)
+            return@LaunchedEffect
+        }
+        val reader = server?.takeIf { it.hasReader() }
+        for (second in NEXT_SECONDS downTo 1) {
+            viewing.countdown = second
+            delay(1_000)
+            if (reader != null && !reader.hasReader()) {
+                done(false)
+                return@LaunchedEffect
+            }
+        }
+        done(true)
+    }
     LaunchedEffect(server, player, choices) {
         val p = player ?: return@LaunchedEffect
         if (server == null) return@LaunchedEffect
@@ -172,14 +269,22 @@ internal fun LibraryMovie(
                 // Drain at most one queue. A later command changes revision and wakes us again.
                 for (i in 0 until MovieRemote.COMMAND_LIMIT) {
                     val action = server.take(episode) ?: break
+                    if (viewing.countdown > 0) {
+                        when (action) {
+                            "finish", "stopAfter", "pause" -> { done(false); return@LaunchedEffect }
+                            "next", "play" -> { done(true); return@LaunchedEffect }
+                        }
+                        continue
+                    }
                     when (action) {
-                        "next" -> if (hasNext) { done(false, true); return@LaunchedEffect }
+                        "next" -> if (hasNext) { done(true); return@LaunchedEffect }
                         "play" -> p.play()
                         "pause" -> p.pause()
                         "back" -> p.seekTo(p.tvPositionMs(offsetMs = -15_000))
                         "forward" -> if (p.duration > 0) p.seekTo(p.tvPositionMs(offsetMs = 15_000))
                         "subtitle" -> onSubtitle()
                         "audio" -> onAudio()
+                        "stopAfter", "keepPlaying", "speed", "earlier", "later", "resetOffset", "repeat" -> onExtra(action)
                         else -> if (action.startsWith("seek:") && p.duration > 0) {
                             p.seekTo(action.substringAfter(':').toLong().coerceIn(0, p.duration))
                         } else {
@@ -192,10 +297,11 @@ internal fun LibraryMovie(
                     }
                 }
                 val length = p.duration.coerceAtLeast(0)
-                server.publish(episode, JSONObject().put("episode", episode).put("title", item.name)
+                server.publish(episode, viewing.publish(JSONObject()).put("episode", episode).put("title", item.name)
                     .put("duration", length).put("position", p.tvPositionMs(length))
                     .put("playing", p.playWhenReady && p.playbackState != Player.STATE_ENDED)
                     .put("buffering", buffering).put("next", hasNext)
+                    .put("upNext", if (viewing.countdown > 0 && choices != null) next?.name.orEmpty() else "")
                     .put("reconnecting", recovery.pending)
                     .put("queueSize", choices?.size ?: 0).put("queueIndex", choices?.current ?: -1)
                     .put("audio", audioName).put("subtitle", captionName).toString(), choices)
@@ -228,7 +334,11 @@ internal fun LibraryMovie(
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) health.adjusted()
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    health.adjusted()
+                    current = newPosition.positionMs.coerceAtLeast(0)
+                    viewing.range = viewing.range.seek(current)
+                }
             }
             override fun onTracksChanged(updated: Tracks) { tracks = updated }
             override fun onPlaybackStateChanged(state: Int) {
@@ -236,8 +346,18 @@ internal fun LibraryMovie(
                 if (state == Player.STATE_READY) ready = true
                 if (state == Player.STATE_ENDED && !ended && failure == null) {
                     ended = true
-                    store.record(id, 0L, 1L)
-                    done(true, false)
+                    val startAt = viewing.range.start
+                    if (startAt != null && viewing.range.end != null) {
+                        ended = false
+                        player?.seekTo(startAt)
+                        return
+                    }
+                    store.complete(id)
+                    if (shouldCountDown(autoplay, hasNext, viewing.stopAfter)) {
+                        menu = false
+                        if (!remote.connected) remote.disable()
+                        viewing.countdown = NEXT_SECONDS
+                    } else done(false)
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
@@ -246,9 +366,18 @@ internal fun LibraryMovie(
                     if (ready) start = p.tvPositionMs()
                     resumePlaying = p.playWhenReady
                 }
-                failure = generateSequence<Throwable>(error) { it.cause }.take(8)
-                    .filterIsInstance<LibraryFailure>().firstOrNull()?.hint
-                    ?: "视频读取或解码失败，请确认 Mac 仍在线，或尝试普通 H.264 视频"
+                val network = generateSequence<Throwable>(error) { it.cause }.take(8)
+                    .filterIsInstance<LibraryFailure>().firstOrNull()
+                remedy = network?.action ?: LibraryAction.RETRY
+                val problem = when {
+                    network == null -> LocalProblem.playback(error)
+                    remedy == LibraryAction.LOGIN -> LocalProblem.SMB_LOGIN
+                    else -> LocalProblem.SMB_READ
+                }
+                if (problem == LocalProblem.AUDIO)
+                    alternative = alternativeAudio(tracks)
+                failure = network?.hint ?: problem.hint
+                checks?.record(io.github.jqssun.airplay.service.Source.LIBRARY, problem)
             }
         }
         // Retries happen at the byte range, never again at the extractor layer.
@@ -267,6 +396,12 @@ internal fun LibraryMovie(
             p.addListener(listener)
             p.addAnalyticsListener(analytics)
             p.setAudioAttributes(AudioAttributes.DEFAULT, true)
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(audioPreference)
+                .setPreferredTextLanguage(textPreference?.takeUnless { it == "off" })
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, textPreference == "off").build()
+            retryAudio?.let { p.selectMovieTrack(C.TRACK_TYPE_AUDIO, it) }
+            p.setPlaybackSpeed(viewing.speed)
             p.setMediaSource(source, position)
             p.playWhenReady = resumePlaying
             p.prepare()
@@ -295,6 +430,8 @@ internal fun LibraryMovie(
             duration = p.duration.coerceAtLeast(0)
             current = p.tvPositionMs(duration)
             paused = !p.playWhenReady
+            val endAt = viewing.range.end
+            if (p.isPlaying && endAt != null && current >= endAt) p.seekTo(requireNotNull(viewing.range.start))
             val now = SystemClock.elapsedRealtime()
             retry = recovery.pending
             recovery.playing(now, p.isPlaying)
@@ -311,24 +448,25 @@ internal fun LibraryMovie(
             delay(when {
                 buffering -> 300L
                 paused -> 1_000L
-                captions != null && mode != CaptionMode.OFF && mode != CaptionMode.EMBEDDED -> 100L
+                viewing.range.end != null -> 60L
+                viewing.canAdjust -> 100L
                 visible || menu -> 300L
                 else -> 750L
             })
         }
     }
     LaunchedEffect(menu, player) {
-        if (!menu) focus.requestFocusUntilLanded()
+        if (!menu && !counting) focus.requestFocusUntilLanded()
     }
     val spSize = listOf(17, 22, 28)[size]
     val captionStyle = remember(backdrop) {
         CaptionStyleCompat(android.graphics.Color.WHITE, if (backdrop) 0xb3000000.toInt() else 0, 0,
             CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null)
     }
-    val cue by remember { derivedStateOf { captions?.at(current) } }
+    val cue by remember(sidecar) { derivedStateOf { captions?.at(current - viewing.offset) } }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { e ->
         val p = player ?: return@onPreviewKeyEvent false
-        if (menu || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (counting || menu || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         lastInput = SystemClock.elapsedRealtime()
         visible = true
         when (e.nativeKeyEvent.keyCode) {
@@ -343,7 +481,7 @@ internal fun LibraryMovie(
             Remote.KEYCODE_MEDIA_PLAY -> p.play()
             Remote.KEYCODE_MEDIA_PAUSE -> p.pause()
             Remote.KEYCODE_DPAD_DOWN, Remote.KEYCODE_MEDIA_NEXT ->
-                if (hasNext && e.nativeKeyEvent.repeatCount == 0) done(false, true)
+                if (hasNext && e.nativeKeyEvent.repeatCount == 0) done(true)
             Remote.KEYCODE_DPAD_UP, Remote.KEYCODE_MENU -> if (e.nativeKeyEvent.repeatCount == 0) menu = true
             else -> return@onPreviewKeyEvent false
         }
@@ -379,14 +517,17 @@ internal fun LibraryMovie(
                 .padding(horizontal = 10.dp, vertical = 3.dp), fontSize = spSize.sp, lineHeight = (spSize + 5).sp,
                 color = Color.White, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
         }
-        if (menu) {
+        if (counting && next != null) {
+            NextEpisode(next.name, viewing.countdown, { done(true) }, { done(false) })
+        } else if (menu) {
             MovieMenu(remote, audioName, captionName, size, backdrop, stats = stats,
                 onAudio = onAudio, onSubtitle = onSubtitle,
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
-                onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop }) {
+                onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
+                extras = { ViewingOptions(viewing, audioPreference, textPreference, ::extra, ::prefer) }, close = {
                 lastInput = SystemClock.elapsedRealtime()
                 menu = false
-            }
+            })
         } else if (visible) {
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xf2030b1a))))
@@ -395,6 +536,8 @@ internal fun LibraryMovie(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.name, color = Color.White, fontSize = 20.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (viewing.stopAfter) Text("本集播完停    ", color = Apricot, fontSize = 15.sp)
+                    if (viewing.speed != 1f) Text("${speedText(viewing.speed)}    ", color = Apricot, fontSize = 15.sp)
                     Text("${clockTime(current)}   /   ${clockTime(duration)}", color = Color.White, fontSize = 15.sp)
                 }
                 LinearProgressIndicator(progress = {
