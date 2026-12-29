@@ -1,6 +1,7 @@
 // Jingyu Cast · GPL-3.0
 package io.github.jqssun.airplay.ui
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -51,14 +52,13 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     var listing by remember { mutableStateOf<Catalog?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var movie by remember { mutableStateOf<Entry?>(null) }
+    var playback by remember { mutableStateOf<MoviePlayback?>(null) }
     var selection by remember { mutableStateOf<String?>(null) }
 
     var speed by remember { mutableFloatStateOf(1f) }
     var queue by remember { mutableStateOf(MovieQueue()) }
     var queueOnly by remember { mutableStateOf(false) }
     var recentOnly by remember { mutableStateOf(false) }
-    var fromRemote by remember { mutableStateOf(false) }
 
     fun saveFavorites(next: List<Folder>) {
         store.favorites = next
@@ -68,13 +68,17 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     val session = library
     val folder = current
     val catalog = listing
-    val playing = movie
+    val active = playback
+    val playing = active?.current
+    fun openMovie(item: Entry) {
+        selection = item.name
+        playback = MoviePlayback(item, SystemClock::elapsedRealtime)
+    }
     fun go(next: Folder, highlight: String? = null) {
         if (next != current) queue = MovieQueue()
         queueOnly = false
         recentOnly = false
-        fromRemote = false
-        movie = null
+        playback = null
         selection = highlight
         listing = null
         issue = null
@@ -82,13 +86,12 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         refresh++
     }
     fun disconnect() {
-        movie = null
+        playback = null
         speed = 1f
         library = null
         queue = MovieQueue()
         queueOnly = false
         recentOnly = false
-        fromRemote = false
         listing = null
         issue = null
     }
@@ -98,11 +101,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     }
     BackHandler {
         when {
-            playing != null -> {
-                selection = playing.name
-                movie = null
-                fromRemote = false
-            }
+            playing != null -> active.change(playing, null)
             queueOnly -> queueOnly = false
             recentOnly -> recentOnly = false
             session == null -> leave()
@@ -143,19 +142,18 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     if (session != null && folder != null && catalog != null && playing != null) {
         val remote = rememberMovieRemote(ip)
         val next = queue.next(playing, catalog)
+        MovieSleepEffect(active)
+        fun change(target: Entry?, fromRemote: Boolean = false) {
+            if (playback !== active || active.current != playing) return
+            active.change(playing, target, fromRemote)
+            selection = active.current?.name ?: playing.name
+        }
         key(playing) {
             LibraryMovie(session, folder, playing, store, next, catalog.sidecars(playing), remote,
-                queue, fromRemote, autoplay, speed, { speed = it }, ip, select = { target ->
-                    if (movie == playing && target != playing && target in queue.entries) {
-                        selection = target.name
-                        fromRemote = true
-                        movie = target
-                    }
+                queue, active.fromRemote, active.sleep, autoplay, speed, { speed = it }, ip, select = { target ->
+                    if (target != playing && target in queue.entries) change(target, fromRemote = true)
                 }, onRefresh = { go(folder, playing.name) }, onLogin = ::disconnect) { advance ->
-                if (movie != playing) return@LibraryMovie
-                fromRemote = false
-                movie = if (advance) next else null
-                selection = movie?.name ?: playing.name
+                change(if (advance) next else null)
             }
         }
         return
@@ -184,7 +182,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
                 }
             }
             recentOnly -> RecentBrowser(folder, catalog, store, session.account, selection,
-                open = { movie = it }, close = { recentOnly = false })
+                open = ::openMovie, close = { recentOnly = false })
             else -> key(queueOnly) {
                 LibraryBrowser(folder, catalog, store, session.account, selection, autoplay, folder in favorites,
                 queue, queueOnly,
@@ -193,7 +191,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
                     if (it.entries.isEmpty()) queueOnly = false
                 },
                 onShowQueue = { queueOnly = !queueOnly },
-                onOpen = { if (it.directory) go(folder.child(it.name)) else movie = it },
+                onOpen = { if (it.directory) go(folder.child(it.name)) else openMovie(it) },
                 onPin = {
                     if (folder in favorites) saveFavorites(favorites - folder)
                     else if (favorites.size < LibraryStore.MAX_FOLDERS) saveFavorites(favorites + folder)

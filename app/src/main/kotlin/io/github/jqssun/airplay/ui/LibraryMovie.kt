@@ -49,7 +49,7 @@ import java.util.UUID
 @Composable
 internal fun LibraryMovie(
     library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, next: Entry?,
-    sidecars: List<CaptionFile>, remote: RemoteLink, queue: MovieQueue, fromRemote: Boolean,
+    sidecars: List<CaptionFile>, remote: RemoteLink, queue: MovieQueue, fromRemote: Boolean, sleep: MovieSleepTimer,
     autoplay: Boolean, speed: Float, updateSpeed: (Float) -> Unit, localIp: String, select: (Entry) -> Unit,
     onRefresh: () -> Unit, onLogin: () -> Unit, finish: (advance: Boolean) -> Unit
 ) {
@@ -524,7 +524,7 @@ internal fun LibraryMovie(
                 onAudio = onAudio, onSubtitle = onSubtitle,
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
-                extras = { ViewingOptions(viewing, audioPreference, textPreference, ::extra, ::prefer) }, close = {
+                extras = { ViewingOptions(viewing, sleep, audioPreference, textPreference, ::extra, ::prefer) }, close = {
                 lastInput = SystemClock.elapsedRealtime()
                 menu = false
             })
@@ -536,6 +536,7 @@ internal fun LibraryMovie(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.name, color = Color.White, fontSize = 20.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    sleep.alarm?.let { Text("定时${movieSleepRemaining(it)}    ", color = Apricot, fontSize = 15.sp) }
                     if (viewing.stopAfter) Text("本集播完停    ", color = Apricot, fontSize = 15.sp)
                     if (viewing.speed != 1f) Text("${speedText(viewing.speed)}    ", color = Apricot, fontSize = 15.sp)
                     Text("${clockTime(current)}   /   ${clockTime(duration)}", color = Color.White, fontSize = 15.sp)

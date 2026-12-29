@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.Apricot
 import io.github.jqssun.airplay.ui.theme.Ink
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** Lives inside the keyed episode. The persistent autoplay preference is never changed here. */
@@ -53,7 +54,7 @@ internal class ViewingControls(speed: Float, val autoplay: Boolean, private val 
 
 @Composable
 internal fun ViewingOptions(
-    options: ViewingControls, audio: String?, text: String?, command: (String) -> Unit,
+    options: ViewingControls, sleep: MovieSleepTimer, audio: String?, text: String?, command: (String) -> Unit,
     onLanguage: (audio: Boolean, language: String?) -> Unit
 ) {
     val full = Modifier.fillMaxWidth()
@@ -61,6 +62,7 @@ internal fun ViewingOptions(
         Icons.Rounded.PowerSettingsNew, full, detail = if (options.autoplay) "仅限本集，不改变自动连播设置" else "当前自动连播已关闭") {
         command(if (options.stopAfter) "keepPlaying" else "stopAfter")
     }
+    MovieSleepOption(sleep)
     CastButton("播放速度    ${speedText(options.speed)}", Icons.Rounded.PlayArrow, full) { command("speed") }
     CastButton("A–B 循环", Icons.Rounded.Refresh, full, detail = options.range.label) { command("repeat") }
     if (options.canAdjust) CastButton("字幕校时    ${offsetLabel(options.offset)}", Icons.Rounded.Tune,
@@ -76,6 +78,46 @@ internal fun ViewingOptions(
     }
     CastButton("首选字幕    ${languageName(text)}", Icons.Rounded.Movie, full) {
         onLanguage(false, next(text, true))
+    }
+}
+
+/** Only the visible label needs updates. The playback session owns the deadline. */
+@Composable
+internal fun movieSleepRemaining(alarm: MovieSleepTimer.Alarm): String {
+    var left by remember(alarm) { mutableLongStateOf(alarm.remainingMs()) }
+    WhileVisible(alarm) {
+        while (true) {
+            val ms = alarm.remainingMs()
+            left = ms
+            if (ms == 0L) break
+            val unit = if (ms > 60_000L) 60_000L else 1_000L
+            delay((ms - 1) % unit + 1)
+        }
+    }
+    return if (left > 60_000L) "剩 ${(left + 59_999) / 60_000} 分钟" else "剩 ${(left + 999) / 1_000} 秒"
+}
+
+@Composable
+private fun MovieSleepOption(sleep: MovieSleepTimer) {
+    var choosing by remember { mutableStateOf(false) }
+    val alarm = sleep.alarm
+    val status = alarm?.let { movieSleepRemaining(it) } ?: "关"
+    CastButton("睡眠定时    $status", Icons.Rounded.Bedtime, Modifier.fillMaxWidth(),
+        detail = "暂停和切集时继续计时，返回目录后取消") { choosing = true }
+    if (!choosing) return
+    fun choose(minutes: Int) {
+        sleep.set(minutes)
+        choosing = false
+    }
+    DevicePanel("睡眠定时    ·    $status", { choosing = false }) { first ->
+        Note("选择时长后从现在起计时。到时停止播放，电视不会关机。")
+        if (alarm != null) CastButton("取消定时", Icons.Rounded.Close, first) { choose(0) }
+        MovieSleepTimer.presets.forEachIndexed { index, minutes ->
+            val reset = alarm?.minutes == minutes
+            CastButton(if (reset) "重新定时 $minutes 分钟" else "$minutes 分钟",
+                if (reset) Icons.Rounded.Refresh else Icons.Rounded.Schedule,
+                if (alarm == null && index == 0) first else Modifier.fillMaxWidth()) { choose(minutes) }
+        }
     }
 }
 

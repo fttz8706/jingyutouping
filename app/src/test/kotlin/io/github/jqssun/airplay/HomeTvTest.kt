@@ -119,6 +119,7 @@ class HomeTvTest {
 
     @Test fun playerCanAdjustAndResetSubtitleTimeAndInterruptCountdown() = launchTv { tv ->
         val options = ViewingControls(1f, true) {}.apply { canAdjust = true }
+        val sleep = MovieSleepTimer { 0L }
         val remote = RemoteLink()
         var selectedAudio: String? by mutableStateOf(null)
         var selectedText: String? by mutableStateOf(null)
@@ -126,7 +127,7 @@ class HomeTvTest {
         install(tv) {
             MovieMenu(remote, "英语", "外挂", 1, true, MovieStats(12, 0, 0, 0, 0, 0),
                 {}, {}, {}, {}, {}, extras = {
-                    ViewingOptions(options, selectedAudio, selectedText, { options.apply(it, 0) }) { audio, tag ->
+                    ViewingOptions(options, sleep, selectedAudio, selectedText, { options.apply(it, 0) }) { audio, tag ->
                         if (audio) selectedAudio = tag else selectedText = tag
                     }
                 })
@@ -137,6 +138,7 @@ class HomeTvTest {
         key("本集播完停    关", Key.DirectionCenter)
         assertTrue(options.stopAfter)
         key("本集播完停    开", Key.DirectionDown)
+        key("睡眠定时    关", Key.DirectionDown)
         key("播放速度    1×", Key.DirectionCenter)
         key("播放速度    1.25×", Key.DirectionDown)
         key("A–B 循环", Key.DirectionDown)
@@ -154,6 +156,70 @@ class HomeTvTest {
         compose.onNodeWithText("停在这里").assertIsFocused()
         back(tv)
         assertTrue(cancelled)
+    }
+
+    @Test fun movieTimerCanBeSetRestartedAndCancelledWithoutChangingStopAfter() = launchTv { tv ->
+        var now = 0L
+        val sleep = MovieSleepTimer { now }
+        val options = ViewingControls(1f, true) {}.apply { stopAfter = true }
+        val remote = RemoteLink()
+        install(tv) {
+            MovieMenu(remote, "英语", "外挂", 1, true, MovieStats(12, 0, 0, 0, 0, 0),
+                {}, {}, {}, {}, {}, extras = {
+                    ViewingOptions(options, sleep, null, null, { options.apply(it, 0) }) { _, _ -> }
+                })
+        }
+        key("开启手机遥控", Key.DirectionDown)
+        key("音轨", Key.DirectionDown)
+        key("字幕", Key.DirectionDown)
+        key("本集播完停    开", Key.DirectionDown)
+        key("睡眠定时    关", Key.DirectionCenter)
+        for (minutes in listOf(15, 30, 45, 60)) key("$minutes 分钟", Key.DirectionDown)
+        key("90 分钟", Key.DirectionCenter)
+        val initial = requireNotNull(sleep.alarm)
+        assertEquals(90, initial.minutes)
+        key("睡眠定时    剩 90 分钟", Key.DirectionCenter)
+        key("取消定时", Key.DirectionDown)
+        key("15 分钟", Key.DirectionCenter)
+        val shorter = requireNotNull(sleep.alarm)
+        now += 30_000L
+        key("睡眠定时    剩 15 分钟", Key.DirectionCenter)
+        key("取消定时", Key.DirectionDown)
+        key("重新定时 15 分钟", Key.DirectionCenter)
+        assertNotSame(shorter, sleep.alarm)
+        assertEquals(15 * 60_000L, requireNotNull(sleep.alarm).remainingMs())
+        key("睡眠定时    剩 15 分钟", Key.DirectionCenter)
+        key("取消定时", Key.DirectionCenter)
+        assertNull(sleep.alarm)
+        key("睡眠定时    关", Key.DirectionUp)
+        compose.onNodeWithText("本集播完停    开").assertIsFocused()
+        assertTrue(options.autoplay)
+    }
+
+    @Test fun sleepDeadlineDismissesCountdownAndKeepsFinishedEpisodeAndAutoplay() = launchTv { tv ->
+        val store = LibraryStore(app).apply { autoplay = true }
+        val item = Entry("01.mp4", false, 1024, 1)
+        val id = item.identity(Folder.parse("192.168.1.6", "家庭"), "viewer")
+        store.complete(id)
+        var now = 0L
+        val playback = MoviePlayback(item) { now }
+        playback.sleep.set(15)
+        now = 899_000L
+        install(tv) {
+            if (playback.current != null) {
+                MovieSleepEffect(playback)
+                NextEpisode("02.mp4", NEXT_SECONDS, { fail("Unexpected autoplay") }, { fail("Manual stop") })
+            }
+        }
+        compose.onNodeWithText("停在这里").assertIsFocused()
+        now = 900_000L
+        compose.mainClock.advanceTimeBy(1_100L)
+        compose.onNodeWithText("立即播放").assertDoesNotExist()
+        assertNull(playback.current)
+        assertNull(playback.sleep.alarm)
+        assertTrue(store.finished(id))
+        assertEquals(0L, store.point(id))
+        assertTrue(store.autoplay)
     }
 
     @Test fun reportActionsRetainTheSelectedEntryAfterClosingTheCode() = launchTv { tv ->
