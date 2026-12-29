@@ -57,9 +57,18 @@ const send = (path,headers={})=>fetch(base+'/'+path,{method:'POST',headers});
     await page.focus('#seek');
     await page.keyboard.press('End');
     await expect('#remaining','8 秒');
+    await expect('#status','本集已看完');
     await expect('#upNext','旅行 & 花絮');
     assert.ok(await page.isHidden('#transport'));
     await capture('remote-next');
+    // A skipped outro has the same countdown controls without claiming a natural finish.
+    await page.route('**/state',async route=>{
+      const response=await route.fetch();
+      await route.fulfill({response,json:{...await response.json(),skippedCredits:true}});
+    });
+    await expect('#status','已跳过片尾');
+    assert.ok(await page.isHidden('#transport'));
+    await page.unroute('**/state');
     await page.tap('[data-command=finish]');
     await page.waitForSelector('#transport');
     await expect('#current','00:00');

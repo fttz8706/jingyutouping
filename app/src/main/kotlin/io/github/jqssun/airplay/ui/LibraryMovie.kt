@@ -39,6 +39,7 @@ import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.*
 import io.github.jqssun.airplay.service.LocalProblem
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.compose.ui.text.style.TextAlign
 import org.json.JSONObject
@@ -55,6 +56,9 @@ internal fun LibraryMovie(
 ) {
     val hasNext = next != null
     val viewing = remember { ViewingControls(speed, autoplay, updateSpeed) }
+    val timeline = remember { EpisodeTimeline() }
+    var skip by remember { mutableStateOf(store.skipSettings(folder, library.account)) }
+    var skipDisabled by remember { mutableStateOf(false) }
     val checks = LocalCheckHistory.current
     val id = remember { item.identity(folder, library.account) }
     val point = remember { store.point(id) }
@@ -145,6 +149,13 @@ internal fun LibraryMovie(
     var paused by remember { mutableStateOf(!resumePlaying) }
     var buffering by remember { mutableStateOf(true) }
     var visible by remember { mutableStateOf(true) }
+    var undoIntro by remember { mutableStateOf(false) }
+    LaunchedEffect(undoIntro) {
+        if (undoIntro) {
+            delay(5_000L)
+            undoIntro = false
+        }
+    }
     var lastInput by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val done by rememberUpdatedState(finish)
     val audioTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_AUDIO) }
@@ -234,6 +245,16 @@ internal fun LibraryMovie(
     val onAudio by rememberUpdatedState(::changeAudio)
     val onSubtitle by rememberUpdatedState(::changeSubtitle)
     val server = remote.server
+    fun endEpisode(reason: EpisodeEnd) {
+        if (failure != null || !timeline.finish(reason)) return
+        if (reason == EpisodeEnd.SKIPPED_CREDITS) player?.pause()
+        store.finishEpisode(id, reason)
+        if (sleep.alarm?.remainingMs() != 0L && shouldCountDown(autoplay, hasNext, viewing.stopAfter)) {
+            menu = false
+            if (!remote.connected) remote.disable()
+            viewing.countdown = NEXT_SECONDS
+        } else done(false)
+    }
     val counting = viewing.countdown > 0
     val countdownIp = remember(counting) { localIp }
     LaunchedEffect(counting, localIp, next) {
@@ -298,6 +319,7 @@ internal fun LibraryMovie(
                 }
                 val length = p.duration.coerceAtLeast(0)
                 server.publish(episode, viewing.publish(JSONObject()).put("episode", episode).put("title", item.name)
+                    .put("skippedCredits", timeline.end == EpisodeEnd.SKIPPED_CREDITS)
                     .put("duration", length).put("position", p.tvPositionMs(length))
                     .put("playing", p.playWhenReady && p.playbackState != Player.STATE_ENDED)
                     .put("buffering", buffering).put("next", hasNext)
@@ -311,7 +333,6 @@ internal fun LibraryMovie(
     }
     DisposableEffect(attempt) {
         var ready = false
-        var ended = false
         val analytics = object : AnalyticsListener {
             override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                 health.droppedFrames += droppedFrames
@@ -337,6 +358,8 @@ internal fun LibraryMovie(
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     health.adjusted()
                     current = newPosition.positionMs.coerceAtLeast(0)
+                    timeline.seek(current)
+                    if (current != skip.introMs) undoIntro = false
                     viewing.range = viewing.range.seek(current)
                 }
             }
@@ -344,23 +367,17 @@ internal fun LibraryMovie(
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) ready = true
-                if (state == Player.STATE_ENDED && !ended && failure == null) {
-                    ended = true
+                if (state == Player.STATE_ENDED && timeline.end == null && failure == null) {
                     val startAt = viewing.range.start
                     if (startAt != null && viewing.range.end != null) {
-                        ended = false
                         player?.seekTo(startAt)
                         return
                     }
-                    store.complete(id)
-                    if (shouldCountDown(autoplay, hasNext, viewing.stopAfter)) {
-                        menu = false
-                        if (!remote.connected) remote.disable()
-                        viewing.countdown = NEXT_SECONDS
-                    } else done(false)
+                    endEpisode(EpisodeEnd.NATURAL)
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                if (timeline.end != null) return
                 player?.let { p ->
                     // Keep an exact in-session retry point even in the first and final seconds.
                     if (ready) start = p.tvPositionMs()
@@ -402,6 +419,7 @@ internal fun LibraryMovie(
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, textPreference == "off").build()
             retryAudio?.let { p.selectMovieTrack(C.TRACK_TYPE_AUDIO, it) }
             p.setPlaybackSpeed(viewing.speed)
+            if (position > 0L) timeline.seek(position)
             p.setMediaSource(source, position)
             p.playWhenReady = resumePlaying
             p.prepare()
@@ -413,7 +431,7 @@ internal fun LibraryMovie(
             instance?.let { p ->
                 p.removeListener(listener)
                 p.removeAnalyticsListener(analytics)
-                if (!ended && ready) {
+                if (timeline.end == null && ready) {
                     val length = p.duration
                     store.record(id, p.tvPositionMs(length), length)
                 }
@@ -426,12 +444,27 @@ internal fun LibraryMovie(
         val p = player ?: return@LaunchedEffect
         var savedAt = SystemClock.elapsedRealtime()
         var reportedAt = 0L
-        while (true) {
+        while (timeline.end == null) {
             duration = p.duration.coerceAtLeast(0)
             current = p.tvPositionMs(duration)
             paused = !p.playWhenReady
             val endAt = viewing.range.end
-            if (p.isPlaying && endAt != null && current >= endAt) p.seekTo(requireNotNull(viewing.range.start))
+            val blocked = skipDisabled || menu || viewing.range.start != null
+            if (p.isPlaying && endAt != null && current >= endAt) {
+                p.seekTo(requireNotNull(viewing.range.start))
+            } else if (p.isPlaying && failure == null && sleep.alarm?.remainingMs() != 0L) {
+                when (timeline.sample(skip, current, duration, blocked)) {
+                    SkipAction.INTRO -> {
+                        p.seekTo(skip.introMs)
+                        undoIntro = true
+                    }
+                    SkipAction.CREDITS -> {
+                        endEpisode(EpisodeEnd.SKIPPED_CREDITS)
+                        return@LaunchedEffect
+                    }
+                    SkipAction.NONE -> Unit
+                }
+            }
             val now = SystemClock.elapsedRealtime()
             retry = recovery.pending
             recovery.playing(now, p.isPlaying)
@@ -441,14 +474,20 @@ internal fun LibraryMovie(
                 reportedAt = now
             }
             visible = paused || buffering || now - lastInput < 3500
-            if (p.isPlaying && now - savedAt >= 10_000L) {
+            if (p.isPlaying && timeline.end == null && now - savedAt >= 10_000L) {
                 store.record(id, current, duration)
                 savedAt = now
+            }
+            // A one-second outro at 2x can finish during the usual paused polling interval.
+            if (paused && !skipDisabled && skip.creditsSeconds > 0 && !buffering) {
+                withTimeoutOrNull(1_000L) { snapshotFlow { paused }.first { !it } }
+                continue
             }
             delay(when {
                 buffering -> 300L
                 paused -> 1_000L
                 viewing.range.end != null -> 60L
+                !blocked && skip.creditsSeconds > 0 && skip.creditsAt(duration) - current in 1L..2_000L -> 100L
                 viewing.canAdjust -> 100L
                 visible || menu -> 300L
                 else -> 750L
@@ -470,7 +509,10 @@ internal fun LibraryMovie(
         lastInput = SystemClock.elapsedRealtime()
         visible = true
         when (e.nativeKeyEvent.keyCode) {
-            Remote.KEYCODE_DPAD_LEFT, Remote.KEYCODE_MEDIA_REWIND -> p.seekTo(p.tvPositionMs(offsetMs = -15_000))
+            Remote.KEYCODE_DPAD_LEFT, Remote.KEYCODE_MEDIA_REWIND -> {
+                p.seekTo(if (undoIntro) 0L else p.tvPositionMs(offsetMs = -15_000))
+                undoIntro = false
+            }
             Remote.KEYCODE_DPAD_RIGHT, Remote.KEYCODE_MEDIA_FAST_FORWARD -> {
                 if (duration > 0) p.seekTo(p.tvPositionMs(duration, offsetMs = 15_000))
             }
@@ -510,6 +552,9 @@ internal fun LibraryMovie(
         if (retry > 0 && !menu) {
             Text("正在重新连接 Mac    $retry / 2", Modifier.align(Alignment.TopCenter).padding(top = 30.dp)
                 .background(Ink).padding(horizontal = 18.dp, vertical = 8.dp), color = Apricot, fontSize = 16.sp)
+        } else if (undoIntro && !menu && !counting) {
+            Text("已跳过片头    ·    按左键从头播放", Modifier.align(Alignment.TopCenter).padding(top = 30.dp)
+                .background(Ink).padding(horizontal = 18.dp, vertical = 8.dp), color = Apricot, fontSize = 16.sp)
         }
         if (useFile && !menu) cue?.let { line ->
             Text(line, Modifier.align(Alignment.BottomCenter).padding(bottom = if (visible) 130.dp else 36.dp)
@@ -518,13 +563,20 @@ internal fun LibraryMovie(
                 color = Color.White, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
         }
         if (counting && next != null) {
-            NextEpisode(next.name, viewing.countdown, { done(true) }, { done(false) })
+            NextEpisode(next.name, viewing.countdown, { done(true) }, { done(false) },
+                skippedCredits = timeline.end == EpisodeEnd.SKIPPED_CREDITS)
         } else if (menu) {
             MovieMenu(remote, audioName, captionName, size, backdrop, stats = stats,
                 onAudio = onAudio, onSubtitle = onSubtitle,
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
-                extras = { ViewingOptions(viewing, sleep, audioPreference, textPreference, ::extra, ::prefer) }, close = {
+                extras = {
+                    ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->
+                        store.setSkipSettings(folder, library.account, settings)
+                        skip = settings
+                        skipDisabled = false
+                    }, { skipDisabled = true }, audioPreference, textPreference, ::extra, ::prefer)
+                }, close = {
                 lastInput = SystemClock.elapsedRealtime()
                 menu = false
             })
@@ -544,7 +596,8 @@ internal fun LibraryMovie(
                 LinearProgressIndicator(progress = {
                     if (duration == 0L) 0f else (current.toFloat() / duration).coerceIn(0f, 1f)
                 }, modifier = Modifier.fillMaxWidth(), color = Apricot)
-                Text("确认键${if (paused) "播放" else "暂停"}     左右跳转 15 秒" +
+                val seekHint = if (undoIntro) "左键从头播，右键快进" else "左右跳转 15 秒"
+                Text("确认键${if (paused) "播放" else "暂停"}     $seekHint" +
                     (if (hasNext) "     向下播放下一集" else "") + "     向上设置与手机遥控     返回目录", color = Mist, fontSize = 15.sp)
             }
         }

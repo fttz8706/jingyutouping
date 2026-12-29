@@ -54,7 +54,9 @@ internal class ViewingControls(speed: Float, val autoplay: Boolean, private val 
 
 @Composable
 internal fun ViewingOptions(
-    options: ViewingControls, sleep: MovieSleepTimer, audio: String?, text: String?, command: (String) -> Unit,
+    options: ViewingControls, sleep: MovieSleepTimer, skip: SkipSettings, skipDisabled: Boolean,
+    saveSkip: (SkipSettings) -> Unit, disableSkip: () -> Unit,
+    audio: String?, text: String?, command: (String) -> Unit,
     onLanguage: (audio: Boolean, language: String?) -> Unit
 ) {
     val full = Modifier.fillMaxWidth()
@@ -65,6 +67,7 @@ internal fun ViewingOptions(
     MovieSleepOption(sleep)
     CastButton("播放速度    ${speedText(options.speed)}", Icons.Rounded.PlayArrow, full) { command("speed") }
     CastButton("A–B 循环", Icons.Rounded.Refresh, full, detail = options.range.label) { command("repeat") }
+    SkipOptions(skip, skipDisabled, saveSkip, disableSkip)
     if (options.canAdjust) CastButton("字幕校时    ${offsetLabel(options.offset)}", Icons.Rounded.Tune,
         full.dpadAdjust({ command("earlier") }, { command("later") }),
         detail = "左右键调整 0.1 秒，确认键重置") { command("resetOffset") }
@@ -122,13 +125,14 @@ private fun MovieSleepOption(sleep: MovieSleepTimer) {
 }
 
 @Composable
-internal fun NextEpisode(name: String, seconds: Int, next: () -> Unit, stop: () -> Unit) {
+internal fun NextEpisode(name: String, seconds: Int, next: () -> Unit, stop: () -> Unit, skippedCredits: Boolean = false) {
     val first = remember { FocusRequester() }
     BackHandler(onBack = stop)
     LaunchedEffect(Unit) { first.requestFocusUntilLanded() }
     Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 580.dp).padding(22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("本集已看完    /    $seconds 秒后继续", fontSize = 17.sp, color = Apricot)
+            val label = if (skippedCredits) "已跳过片尾" else "本集已看完"
+            Text("$label    /    $seconds 秒后继续", fontSize = 17.sp, color = Apricot)
             Text(name, fontSize = 28.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 CastButton("停在这里", Icons.Rounded.Close, Modifier.focusRequester(first), onClick = stop)

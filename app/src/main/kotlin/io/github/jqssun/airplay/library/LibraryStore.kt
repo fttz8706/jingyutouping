@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import java.security.MessageDigest
 
 internal data class ResumeRow(val entry: Entry, val id: String, val position: Long, val savedAt: Long)
 
@@ -14,6 +15,40 @@ internal class LibraryStore(context: Context) {
     private val history = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
 
     private val watched = context.getSharedPreferences("finished", Context.MODE_PRIVATE)
+    private val skips = context.getSharedPreferences("episode_skips", Context.MODE_PRIVATE)
+
+    // A folder preference applies to all episodes, but only for this exact host, path and login.
+    private fun skipKey(folder: Folder, account: String): String {
+        val input = listOf(folder.host, folder.label, account).joinToString("\u0000")
+        return MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+            .joinToString("") { it.toInt().and(255).toString(16).padStart(2, '0') }
+    }
+
+    fun skipSettings(folder: Folder, account: String): SkipSettings {
+        val saved = skips.all[skipKey(folder, account)] as? String ?: return SkipSettings()
+        val fields = saved.split(':', limit = 4)
+        if (fields.size != 3 || fields[0].toLongOrNull() == null) return SkipSettings()
+        fun seconds(text: String) = text.toIntOrNull()?.takeIf { it in 0..SkipSettings.MAX_SECONDS }
+        val intro = seconds(fields[1]) ?: return SkipSettings()
+        val credits = seconds(fields[2]) ?: return SkipSettings()
+        return SkipSettings(intro, credits)
+    }
+
+    fun setSkipSettings(folder: Folder, account: String, value: SkipSettings) {
+        val key = skipKey(folder, account)
+        skips.edit {
+            if (!value.enabled) {
+                remove(key)
+                return@edit
+            }
+            val entries = skips.all
+            if (key !in entries && entries.size >= 100) {
+                val oldest = entries.minByOrNull { (it.value as? String)?.substringBefore(':')?.toLongOrNull() ?: 0L }
+                oldest?.let { remove(it.key) }
+            }
+            putString(key, "${System.currentTimeMillis()}:${value.introSeconds}:${value.creditsSeconds}")
+        }
+    }
 
     var preferredAudio: String?
         get() = settings.getString("audioLanguage", null)
@@ -24,6 +59,10 @@ internal class LibraryStore(context: Context) {
         set(value) = settings.edit { putString("subtitleLanguage", if (value == "off") value else languageTag(value)) }
 
     fun finished(id: String): Boolean = watched.contains(id)
+
+    fun finishEpisode(id: String, reason: EpisodeEnd) {
+        if (reason == EpisodeEnd.NATURAL) complete(id) else forget(id)
+    }
 
     fun complete(id: String) {
         history.edit { remove(id) }

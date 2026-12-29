@@ -127,7 +127,8 @@ class HomeTvTest {
         install(tv) {
             MovieMenu(remote, "英语", "外挂", 1, true, MovieStats(12, 0, 0, 0, 0, 0),
                 {}, {}, {}, {}, {}, extras = {
-                    ViewingOptions(options, sleep, selectedAudio, selectedText, { options.apply(it, 0) }) { audio, tag ->
+                    ViewingOptions(options, sleep, SkipSettings(), false, {}, {}, selectedAudio, selectedText,
+                        { options.apply(it, 0) }) { audio, tag ->
                         if (audio) selectedAudio = tag else selectedText = tag
                     }
                 })
@@ -142,6 +143,7 @@ class HomeTvTest {
         key("播放速度    1×", Key.DirectionCenter)
         key("播放速度    1.25×", Key.DirectionDown)
         key("A–B 循环", Key.DirectionDown)
+        key("跳过片头片尾", Key.DirectionDown)
         key("字幕校时    同步", Key.DirectionRight)
         assertEquals(100, options.offset)
         key("字幕校时    延后 0.1 秒", Key.DirectionCenter)
@@ -152,7 +154,10 @@ class HomeTvTest {
         key("首选音轨    " + languageName("zh"), Key.DirectionDown)
         key("首选字幕    自动", Key.DirectionCenter)
         assertEquals("zh", selectedText)
-        install(tv) { NextEpisode("第 2 集", 8, { fail("Unexpected autoplay") }, { cancelled = true }) }
+        install(tv) {
+            NextEpisode("第 2 集", 8, { fail("Unexpected autoplay") }, { cancelled = true }, skippedCredits = true)
+        }
+        compose.onNodeWithText("已跳过片尾    /    8 秒后继续").assertIsDisplayed()
         compose.onNodeWithText("停在这里").assertIsFocused()
         back(tv)
         assertTrue(cancelled)
@@ -166,7 +171,8 @@ class HomeTvTest {
         install(tv) {
             MovieMenu(remote, "英语", "外挂", 1, true, MovieStats(12, 0, 0, 0, 0, 0),
                 {}, {}, {}, {}, {}, extras = {
-                    ViewingOptions(options, sleep, null, null, { options.apply(it, 0) }) { _, _ -> }
+                    ViewingOptions(options, sleep, SkipSettings(), false, {}, {}, null, null,
+                        { options.apply(it, 0) }) { _, _ -> }
                 })
         }
         key("开启手机遥控", Key.DirectionDown)
@@ -196,6 +202,49 @@ class HomeTvTest {
         assertTrue(options.autoplay)
     }
 
+    @Test fun skipTimesCanBeEditedCancelledForOneEpisodeAndResetForThisFolder() = launchTv { tv ->
+        var saved by mutableStateOf(SkipSettings())
+        var disabled by mutableStateOf(false)
+        val options = ViewingControls(1f, true) {}
+        val sleep = MovieSleepTimer { 0L }
+        val remote = RemoteLink()
+        install(tv) {
+            MovieMenu(remote, "英语", "外挂", 1, true, MovieStats(12, 0, 0, 0, 0, 0),
+                {}, {}, {}, {}, {}, extras = {
+                    ViewingOptions(options, sleep, saved, disabled, { saved = it }, { disabled = true },
+                        null, null, {}) { _, _ -> }
+                })
+        }
+        for (label in listOf("开启手机遥控", "音轨", "字幕", "本集播完停    关", "睡眠定时    关", "播放速度    1×", "A–B 循环"))
+            key(label, Key.DirectionDown)
+        key("跳过片头片尾", Key.DirectionCenter)
+        compose.onNodeWithText("片头（秒）").assertIsFocused().performTextReplacement("1000")
+        key("片头（秒）", Key.DirectionDown)
+        compose.onNodeWithText("片尾（秒）").assertIsFocused().performTextReplacement("65")
+        key("片尾（秒）", Key.DirectionDown)
+        key("保存到本目录", Key.DirectionCenter)
+        assertFalse(saved.enabled)
+        key("保存到本目录", Key.DirectionUp)
+        key("片尾（秒）", Key.DirectionUp)
+        compose.onNodeWithText("片头（秒）").assertIsFocused().performTextReplacement("40")
+        key("片头（秒）", Key.DirectionDown)
+        key("片尾（秒）", Key.DirectionDown)
+        key("保存到本目录", Key.DirectionCenter)
+        assertEquals(SkipSettings(40, 65), saved)
+        key("跳过片头片尾", Key.DirectionCenter)
+        key("本集不跳过", Key.DirectionCenter)
+        assertTrue(disabled)
+        assertEquals(SkipSettings(40, 65), saved)
+        key("跳过片头片尾", Key.DirectionCenter)
+        compose.onNodeWithText("片头（秒）").assertIsFocused().performTextReplacement("0")
+        click("不保存，返回")
+        assertEquals(SkipSettings(40, 65), saved)
+        key("跳过片头片尾", Key.DirectionCenter)
+        click("重置本目录")
+        assertFalse(saved.enabled)
+        compose.onNodeWithText("跳过片头片尾").assertIsFocused()
+    }
+
     @Test fun sleepDeadlineDismissesCountdownAndKeepsFinishedEpisodeAndAutoplay() = launchTv { tv ->
         val store = LibraryStore(app).apply { autoplay = true }
         val item = Entry("01.mp4", false, 1024, 1)
@@ -208,9 +257,11 @@ class HomeTvTest {
         install(tv) {
             if (playback.current != null) {
                 MovieSleepEffect(playback)
-                NextEpisode("02.mp4", NEXT_SECONDS, { fail("Unexpected autoplay") }, { fail("Manual stop") })
+                NextEpisode("02.mp4", NEXT_SECONDS, { fail("Unexpected autoplay") }, { fail("Manual stop") },
+                    skippedCredits = false)
             }
         }
+        compose.onNodeWithText("本集已看完    /    $NEXT_SECONDS 秒后继续").assertIsDisplayed()
         compose.onNodeWithText("停在这里").assertIsFocused()
         now = 900_000L
         compose.mainClock.advanceTimeBy(1_100L)

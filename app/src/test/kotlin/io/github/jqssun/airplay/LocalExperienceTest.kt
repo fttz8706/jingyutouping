@@ -100,6 +100,70 @@ class LocalExperienceTest {
         assertNull(store.alias(other))
     }
 
+    @Test fun skipsArePrivateToTheExactFolderAndAccountAndResetIndependently() {
+        val store = LibraryStore(app)
+        val folder = Folder.parse("192.168.1.6", "共享/家庭")
+        val child = folder.child("旅行")
+        val account = "viewer"
+        val both = SkipSettings(90, 60)
+        store.autoplay = true
+        store.favorites = listOf(folder)
+        store.setSkipSettings(folder, account, both)
+        val reopened = LibraryStore(app)
+        assertEquals(both, reopened.skipSettings(folder, account))
+        assertEquals(SkipSettings(), reopened.skipSettings(folder, "guest"))
+        assertEquals(SkipSettings(), reopened.skipSettings(folder.copy(host = "192.168.1.7"), account))
+        assertEquals(SkipSettings(), reopened.skipSettings(child, account))
+        assertEquals(SkipSettings(), reopened.skipSettings(Folder.parse(folder.host, "其他/家庭"), account))
+        store.setSkipSettings(child, account, SkipSettings(0, 80))
+        store.setSkipSettings(folder, "guest", SkipSettings(999, 0))
+        store.setSkipSettings(folder, account, SkipSettings())
+        assertEquals(SkipSettings(), reopened.skipSettings(folder, account))
+        assertEquals(SkipSettings(0, 80), reopened.skipSettings(child, account))
+        assertEquals(SkipSettings(999, 0), reopened.skipSettings(folder, "guest"))
+        assertTrue(reopened.autoplay)
+        assertEquals(listOf(folder), reopened.favorites)
+        val entries = app.getSharedPreferences("episode_skips", 0).all
+        assertEquals(2, entries.size)
+        for (text in listOf(folder.host, "共享", "家庭", "旅行", account, "guest")) {
+            assertFalse(entries.toString().contains(text))
+        }
+    }
+
+    @Test fun malformedSkipRecordsAreIgnoredAndDirectoryCountIsBounded() {
+        val store = LibraryStore(app)
+        val folder = Folder.parse("192.168.1.6", "家庭")
+        val prefs = app.getSharedPreferences("episode_skips", 0)
+        val skip = SkipSettings(1, 2)
+        store.setSkipSettings(folder, "viewer", skip)
+        val key = prefs.all.keys.single()
+        for (bad in listOf("", "1:2", "bad:1:2", "1:-1:2", "1:2:1000", "1:2:3:4")) {
+            prefs.edit().putString(key, bad).apply()
+            assertEquals(SkipSettings(), store.skipSettings(folder, "viewer"))
+        }
+        prefs.edit().putLong(key, 123L).apply()
+        assertEquals(SkipSettings(), store.skipSettings(folder, "viewer"))
+        repeat(105) { store.setSkipSettings(folder.child("系列$it"), "viewer", skip) }
+        assertEquals(100, prefs.all.size)
+        val newest = folder.child("系列104")
+        assertEquals(skip, store.skipSettings(newest, "viewer"))
+        store.setSkipSettings(newest, "viewer", SkipSettings(60, 0))
+        assertEquals(100, prefs.all.size)
+        assertEquals(SkipSettings(60, 0), store.skipSettings(newest, "viewer"))
+    }
+
+    @Test fun skippedCreditsClearResumeWithoutCreatingACompletionMark() {
+        val store = LibraryStore(app)
+        val id = file("第1集.mp4").identity(Folder.parse("192.168.1.2", "家庭"), "viewer")
+        store.record(id, 500_000, 600_000)
+        assertEquals(500_000L, store.point(id))
+        store.finishEpisode(id, EpisodeEnd.SKIPPED_CREDITS)
+        assertEquals(0L, store.point(id))
+        assertFalse(store.finished(id))
+        store.finishEpisode(id, EpisodeEnd.NATURAL)
+        assertTrue(store.finished(id))
+    }
+
     @Test fun episodeSettingsSyncWithMobileWithoutChangingAutoplay() {
         val store = LibraryStore(app)
         store.autoplay = true

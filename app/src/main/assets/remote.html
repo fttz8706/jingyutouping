@@ -207,7 +207,7 @@ function draw(s){
  $('upcoming').hidden=!(s.countdown>0);
  $('transport').hidden=s.countdown>0;
  if(s.countdown>0){
-  $('status').textContent='本集已看完';
+  $('status').textContent=s.skippedCredits===true?'已跳过片尾':'本集已看完';
   $('remaining').textContent=s.countdown+' 秒后播放下一集';
   $('upNext').textContent=s.upNext||''
  }
