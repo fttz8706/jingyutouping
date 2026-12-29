@@ -1,0 +1,377 @@
+# 镜屿投屏开发交接与待办
+
+**更新于 2026-12-29 · 当前功能基线为 2.1.0-alpha1 · Android TV 接收端**
+
+[接手顺序](#接手顺序) · [已开发功能](#已开发功能) · [验收与阻塞](#验收与阻塞) · [后续开发清单](#后续开发清单) · [代码入口](#代码入口) · [构建与回归](#构建与回归) · [更新交接记录](#更新交接记录)
+
+## 接手顺序
+
+**从包含 [`de203cb`](https://github.com/fttz8706/jingyutouping/commit/de203cb803408445a9de04c7e3f7ee1ac837f6d4) 的分支接手。** 核对时，`origin/feature/2.1-home-experience` 已包含全部旧功能分支。`origin/main` 仍为 1.1.0，直接从它起步会缺少 1.2 至 2.1 的工作。
+
+| 工作 | 可核对的进度 | 还差什么 |
+| --- | --- | --- |
+| 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
+| 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
+| 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
+| 后续增量 | **0/38 已完成**，15 项待开发、15 项待扩展、8 项待预研 | N01–N38 是候选方向。当前没有已登记的在做项或已承诺的发布日期 |
+| 发布 | 2.1 分支已推送，签名 APK、源码包、指南已在本地校验 | 未合并到 `main`，未将 2.1 安装包发布为 GitHub Release |
+
+1. 先看 [2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
+2. 核对工作树和远端，再决定开发起点。以下命令只检查分支和更新远端引用，不切换分支。
+
+```sh
+git status --short --branch
+git fetch --no-tags origin
+git log -1 --oneline origin/feature/2.1-home-experience
+git merge-base --is-ancestor de203cb803408445a9de04c7e3f7ee1ac837f6d4 origin/feature/2.1-home-experience
+git branch -r --no-merged origin/feature/2.1-home-experience
+```
+
+3. 本次核对时，`main` 为 `ad342e7`，2.1 的父提交为 `76ff314`。上面最后两条命令的预期结果依次为退出码 0、无未合入的远端分支。若结果改变，先比较提交祖先和功能差异。开新分支时从核实后的完整代码起步，保留本文件的最新修订和已有工作。
+4. 用户指定任务时按对应编号接手。需要选下一项时，**有设备先跑 V01、V02、V08。无设备可先做 N04 视频定时**。N04 能复用音乐计时经验和影片进度测试，且不必先改账号保存方式。Mac 使用频繁时优先评估 N01–N03 的设备身份和进度归属。
+5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。上次推送的最新提交是 2.1 功能提交。文档提交不会改变既有 APK 内的版本号或构建提交号。
+
+原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
+
+### 明确排除和暂缓的范围
+
+| 上轮编号 | 用户明确排除 | 需要保留的已有能力 |
+| --- | --- | --- |
+| H03 | 播放前扫码选片、手机浏览共享目录 | 电视先打开影片，已配对手机可控制当前播放及电视已选队列。N06 是电视端搜索 |
+| H06 | 镜像画面放大和旋转 | 相册照片的旋转、放大、平移，已有视频画面适配及镜像遮挡 |
+| H08 | 连续发送多个视频或手机批量上传队列 | 单部短片分块续传、媒体库连播。N34 只控制已提交的这一部 |
+
+以上三项不进入后续待办统计。除非用户明确改变范围，不通过新入口间接实现。**另行暂缓**多路同屏、强制 4K/60 帧、通用 Google Cast 或 Miracast 接收、手机耳机回听、逐设备 AirPlay 白名单、录屏、跨网控制、开机自启和永久后台接收。不承诺受保护内容可播放。
+
+## 已开发功能
+
+### 历史基线
+
+下表便于定位引入功能的版本和回归记录。旧版文档描述当时行为，同一功能以当前代码和 2.1 说明为准。
+
+| 版本和代表提交 | 已具备的能力 | 证据 |
+| --- | --- | --- |
+| 1.0–1.1 · `ad342e7` | AirPlay 镜像、视频直投、音乐、局域网相册，增强设备发现、直投重试、连接诊断和音画校准 | [基础验收](docs/verification.md) |
+| 1.2 · `264f371` | SMB 只读浏览、断点续播、自然顺序连播、字幕音轨、手动队列、手机遥控、断线续读 | [媒体库](docs/library-verification.md) |
+| 1.3 · `286b872` | 相册轮播间隔、随机、循环、旋转和移除 | [相册](docs/album-verification.md) |
+| 1.4 · `ac3f4c0` | 音乐暗屏、唤醒、15/30/60 分钟结束本次音乐接收 | [音乐](docs/music-verification.md) |
+| 1.5 · `5904afa` | 防抢投、换设备、镜像遮挡并静音、显示验证码前确认、局域网诊断 | [设备](docs/devices-verification.md) |
+| 1.6 · `f924a6d` | 手机发送单部短片、分块续传、文件检查、电视独立播放、退出清缓存 | [短片](docs/clip-verification.md) |
+| 1.7 · `8230903` | 多目录收藏、当前目录继续观看、已授权队列选集 | [收藏与队列](docs/hub-verification.md) |
+| 1.8 · `1f31bb1` | 镜像追帧保护、手动延后画面 0–80 毫秒、断开后的自动画质调整 | [镜像](docs/mirror-verification.md) |
+| 1.9 · `3234687` | 最近投屏报告、资源采样、播放缓冲停滞恢复 | [报告](docs/reports-verification.md) |
+| 2.0 · `76ff314` | 接收启动、窗口重建和静止画面恢复、遥控焦点、低内存与空闲资源优化 | [电视优化](docs/optimization-verification.md) |
+
+### 2.1 已交付清单
+
+H 编号沿用上一轮调研，H16 是额外完成的临时接收。勾选表示已有可运行实现和对应的本地验证，真机签收单列在 V 清单。具体实现和截图见 [2.1 逐项记录](docs/home-experience-verification.md#本次范围)。
+
+- [x] **H01 连接诊断**　投屏指南直达「找不到电视」。默认只读，反向测速由手机主动触发。分别记录首个输入、解码输出、可见窗口提交。下次镜像可单次试用 720p、30 帧、H.264。
+- [x] **H02 离线体检与错误恢复**　两段 20 秒样片检查音画、字幕和双音轨。短片预读时长，电视复检，失败时可查看转换方法。共享按错误分别提供重试、刷新或登录。
+- [x] **H04 媒体库播放**　本集播完停、可取消的 8 秒倒数、0.75/1/1.25/1.5/2 倍速、A–B 循环。电视和播放中的手机遥控均可操作。队列可在电视调序。
+- [x] **H05 字幕与音轨**　多语言同名 SRT、语言偏好和手动选轨。仅当前外挂字幕可校时 ±60 秒，步长 0.1 秒，切片或换字幕归零。
+- [x] **H07 Mac 共享与收藏**　发现主动公布的 SMB 服务，选中填地址，凭据重新输入。支持收藏别名、已看标记、推荐下一集。
+- [x] **H09 照片预览**　手机本地整理、移除、排序和选封面，确认后发送。电视可查看照片的 2 倍细节并平移。
+- [x] **H10 访客投稿**　主人发放 10 分钟邀请，访客只投稿，主人审核后上屏。待审最多 8 张，和已接收照片共用总额度。撤销或过期清理未接收内容。
+- [x] **H11 手机工具**　一个入口选择照片、单部短片、网络检测或视频直链，一次一项。电视默认焦点在取消，各任务独立授权。
+- [x] **H12 网络视频直链**　支持无需登录、无需重定向的公网 HTTPS MP4 直链。电视展示来源，30 秒内确认。未开放网页解析、播放列表或直播。
+- [x] **H13 单次诊断摘要**　选择一条报告后两分钟内只读一次。最近 5 次 AirPlay 报告和最近 5 种本地问题保存在内存中，摘要不含片名、账号、地址或验证码。
+- [x] **H14 本地免打扰**　可选关闭、仅下次或每次。只暂停空闲 AirPlay 接收，保留本地所需网页，退出后尊重原有手动暂停状态。
+- [x] **H15 DLNA 接收（试用）**　只在专用页面提供 UPnP AV 媒体播放设备。已实现发现、来源确认、播放、暂停、定位、停止、播放器音量、静音和事件通知。常用 App 仍待 V08 实测。
+- [x] **H16 临时后台接收**　主动开启，首次离开后计时 30 分钟，短暂返回不续期。到期不打断活跃投屏，也不延长网页或媒体库授权。
+
+## 验收与阻塞
+
+### 已验证到哪一步
+
+以下是 `de203cb` 的[回归结果和已知边界](docs/home-experience-verification.md#构建与回归)。本次交接复核了留存的测试 XML、Lint 报告、APK 内的提交号和三份文件摘要。未重跑应用测试，未连接用户设备。
+
+| 检查 | 已有结果 | 尚不能据此确认 |
+| --- | --- | --- |
+| Android 与电视 UI | 25 个套件，181 个用例，0 失败、0 错误、0 跳过。包含 API 24、27、34 模拟环境、方向键和生命周期测试 | Redmi 固件焦点、电视遥控键值、系统后台限制 |
+| SMB 与播放器 | 3 个依赖临时共享的用例实际执行。覆盖只读目录、重连、字幕、双音轨和样片定位到第 12 秒 | 休眠 Mac、真实 NAS 性能和硬解码能力 |
+| 手机网页 | Chromium、WebKit 各跑相册、遥控、诊断、短片、工具，共 10 组通过 | iPhone 相机和 Safari 的真实授权、锁屏、切后台 |
+| 容量与清理 | 相册 50 次会话、1 万次切图。短片 50 次取消后完整传输单个 256 MiB 样本，512 块摘要一致 | 电视低内存长期运行和大型视频解码 |
+| 镜像、直链、DLNA | 模拟解码与显示回调通过。直链分段读取用本地样片应答。独立 UPnP 控制端已验证本机回环控制与事件 | 家庭路由器组播、公网取流、真实画面及商业 App 成功率 |
+| 发布构建 | Release 构建和 Lint 通过，0 错误、48 警告。30 条与已有报告相同，18 条是工具链或依赖更新提示 | 依赖更新或新设备的兼容性仍需单独验证 |
+
+### 真机验收清单
+
+**当前阻塞**为缺少目标电视、发送端及同一家庭网络的实测记录。可继续做独立功能和模拟回归。下列 9 组对应 [原验收表](docs/home-experience-verification.md#真机验收顺序)，按组更新，部分通过时保留未勾选并写明剩余场景。
+
+- [ ] **V01 安装与升级**　记录旧版设置、收藏和配对。用同签名 2.1 覆盖 2.0，检查数据、六个入口、焦点与返回。与 1.1 共存时仅运行一个接收器。
+- [ ] **V02 AirPlay 实际连接**　iPhone、Mac Pro、Mac mini 各投三次。记录发现率、首帧三个阶段与人眼可见时间。切人、遮挡、锁屏、重连时检查残帧和声音。单独核对音乐输出。
+- [ ] **V03 网络与兼容试用**　Wi-Fi 与电视有线接入分别做双向测试。试用一次兼容模式，下一次确认恢复原画质和自动策略。网页可达、系统可发现、视频能播放分别记结果。
+- [ ] **V04 Mac 共享**　验证自动发现与手填、同名不同地址、重新登录、休眠后断线续读。中英文字幕调晚 0.5 秒，暂停、拖动、倍速、循环、切集后核对偏好与校时。
+- [ ] **V05 片尾与记录**　分别从手机、电视取消下一集，验证立即播放、本集播完停、断网和返回。换掉同名文件后不沿用旧进度和已看标记。
+- [ ] **V06 相册与访客**　两部手机分别扮演主人和访客。确认未审核照片不上屏，撤销、过期、切后台后旧链接无效。检查容量回收与照片细节还原。
+- [ ] **V07 本地样片与短片**　离线试播音画、双音轨、字幕。传普通视频、竖拍 HEVC、过长或不兼容文件，检查方向、提示、换音轨、取消和退出清理。
+- [ ] **V08 直链与 DLNA**　依次测试自有公开 MP4、由控制端提供的局域网视频、一款已知支持 UPnP AV 的播放器及家庭常用 App。逐款记录发现、批准前取消、首帧、定位、音量、停止、切回 AirPlay。补全 [兼容表](docs/home-experience-verification.md#dlna-兼容性记录)。
+- [ ] **V09 免打扰、后台与报告**　分别从运行、手动暂停进入本地播放。检查 30 分钟内重入、到期时空闲和正在投屏两种状态、后台耗电和唤醒。确认手机授权随离开结束，报告仅第一次可读。
+
+实测记录至少保留日期、构建提交、设备与系统、发送 App 版本、网络接法、样片类型、步骤、预期、实际、成功次数/总次数、证据路径。若失败，附最短复现路径和下次验证条件。不要附账号、真实片名、私网地址、配对码或完整媒体链接。
+
+## 后续开发清单
+
+N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已有相邻能力写在条目里，不折算成完工百分比。分组、优先级及验收标准供排期参考，尚未定版。版本号可调整，编号保持不变。
+
+| 建议版本 | 候选范围 | 待开发 | 待扩展 | 待预研 | 已完成 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2.2 | [日常使用](#日常使用) N01–N10 | 4 | 5 | 1 | 0/10 |
+| 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 2 | 0/8 |
+| 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 5 | 1 | 0 | 0/6 |
+| 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0/6 |
+| 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0/6 |
+| 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0/2 |
+| 合计 | 6 个候选版本 | 15 | 15 | 8 | **0/38** |
+
+- **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。预研做完只记录结论。
+- **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
+- **3.0** 是建议的稳定化节点，按届时选入的范围做全量回归、真机复测、升级与发布核对。它不占第 39 项，也不要求先做完全部候选。
+
+### 首批工作怎么拆
+
+当前 6 项 P1 可按下表切入。每行给出能先验证的一小步，实际范围按用户选择确定。
+
+| 涉及事项 | 第一步 | 容易漏掉的关系 |
+| --- | --- | --- |
+| N04 视频定时 | 先写可注入时钟的到期、重设、取消测试，复用音乐计时器防止旧定时误触发的做法 | `ViewingControls` 随单集创建。若约定跨集保留定时，应让计时状态由播放会话持有。到期与片尾倒数同时发生时只能结束一次 |
+| N05 跳过片头片尾 | 给短片、续播、手动拖回和倒计时冲突写时间轴用例 | 与 N04 共用片尾决策，保留本集播完停、取消连播和 A–B 循环语义 |
+| N01、N02、N03 共享登录与续播 | 先列出同机换 IP、同名异机、换账号和替换文件四种预期，再改授权或记录格式 | 设备身份、读取权限、影片标识是三次独立判断。可先在已登录且已授权目录上做 N02，无需等待永久凭据功能 |
+| N33 直链恢复 | 从 `NetworkVideo.kt` 中 `NetworkPlayer` 的 `onPlayerError` 回调入手，先用本地应答模拟一次断流和过期链接 | 只在当前授权请求内恢复。与 N31、N32 的清单和直播支持分开交付 |
+
+### 日常使用
+
+入口在「家庭媒体库」。登录与身份见 [LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[ShareDiscovery.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/ShareDiscovery.kt)、[Catalog.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Catalog.kt) 和 [LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)。播放与遥控见 [LibraryMovie.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryMovie.kt)、[ViewingControls.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/ViewingControls.kt)、[MovieRemote.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieRemote.kt)。
+
+- [ ] **N01 记住 Mac 登录凭据** · `待开发` · P1\
+  目前收藏只存地址、目录、别名。增加用户主动选择的本机受保护凭据保存和「忘记登录」。验收时覆盖重启、密码失效、删除收藏、密钥不可用与同名主机。未核实主机身份时退回手动登录，网页、日志和备份中无凭据。
+- [ ] **N02 跨目录继续观看** · `待扩展` · P1\
+  现有进度只与本次登录列出的当前目录匹配。汇总已授权收藏中的未看完影片，按最近观看排序。验收时检查两个目录同名影片、不同账号、文件替换、离线收藏、撤权和清除进度，未授权目录不显示片名。
+- [ ] **N03 Mac 地址变更恢复** · `待扩展` · P1\
+  现有服务发现只填地址，IP 参与影片标识。增加旧地址失效后的候选匹配和确认更新。验收时分别模拟同一设备换地址、另一台同名设备、取消更新。不能仅凭名称发送密码或迁移进度。
+- [ ] **N04 视频睡眠定时** · `待扩展` · P1\
+  已有音乐定时和「本集播完停」。媒体库增加 15/30/45/60/90 分钟及取消。到期保存有效进度、停止本机播放、取消待播倒数。测试暂停、切集、重设、退出和临近片尾，不关电视，不修改长期连播设置。
+- [ ] **N05 按目录跳过片头片尾** · `待开发` · P1\
+  先支持手填片头和片尾秒数、单次取消和目录重置。验证短片、续播点、手动拖回、A–B 循环及本集播完停。每集只触发一次，不跳过整集，区分跳过片尾与自然播完。
+- [ ] **N06 电视端影片搜索** · `待开发` · P2\
+  用电视输入法在已加载目录按片名、集号和拼音首字母过滤。清空后恢复原焦点。验证简繁中文、数字、同名、空结果和目录截断提示。手机不获取搜索接口或目录。
+- [ ] **N07 永久播放列表** · `待扩展` · P2\
+  当前队列换目录或断开即清空。允许显式保存、命名、调序和删除片单。重新登录后检查授权与文件版本，缺失项能跳过或移除，顺序可恢复，不能把失效项替换成同名新文件。
+- [ ] **N08 影片书签** · `待开发` · P2\
+  一部影片可添加、定位、重命名和删除多个时间点。重新打开可用，删除书签不清除续播进度。换账号、换文件版本不能复用旧书签。
+- [ ] **N09 精确时间跳转** · `待扩展` · P2\
+  已有电视快进快退、手机拖动。增加电视时分秒输入和确认预览。验证超长影片、非法时间、未知时长、取消及跳出 A–B 区间。跳转后字幕与进度同步。
+- [ ] **N10 Mac 网络唤醒** · `待预研` · P2\
+  当前只能提示用户确认 Mac 已唤醒。分别验证 Mac mini、Mac Pro 的休眠设置和网络条件，记录手动唤醒对照。可行时仅对用户配置的设备提供唤醒和有限重试，超时提示手动唤醒。
+
+### 投屏与电视体验
+
+从 [AirPlayService.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt)、[MirrorQuality.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/MirrorQuality.kt)、[MirrorTiming.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/MirrorTiming.kt)、[CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[MainActivity.kt](app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt) 和 [Harbor.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/Harbor.kt) 进入。先保留同机旧版基线，再测延迟、掉帧、内存、发热与功耗。
+
+- [ ] **N11 镜像自动音画校准** · `待预研` · P3\
+  先用同步样片和外部观测比较实际误差与应用能取到的时序。缓冲量不能直接当作音画误差。若估计可靠，再做可取消的建议或校准，保留手调和一键还原，换设备归零。
+- [ ] **N12 镜像实时画质保护** · `待预研` · P2\
+  已有会话内追帧及断开后调档。先列出无需重连能改变的解码、渲染参数，单独验证发送端协商限制。同片弱网对比卡顿、延迟和恢复，避免来回振荡，若无法稳定改善，保留原策略。
+- [ ] **N13 投屏性能趋势图** · `待扩展` · P2\
+  现有报告有计数和资源采样。增加有限时窗的帧率、丢帧、缓冲及资源曲线。验证无数据、静止画面、暂停、断开、换设备和低内存。采样有上限，退出后释放。
+- [ ] **N14 网络质量持续监测** · `待扩展` · P2\
+  目前有网络变化监听和手动双向测速。优先汇总被动信号，区分单次抖动、持续缓冲和恢复。验证切网及短暂失联，无证据时保留「原因未知」，不在后台持续上传或测速。
+- [ ] **N15 投屏结束自动返回桌面** · `待开发` · P2\
+  提供可关闭的空闲退出倒数。遥控操作、新连接、本地播放、上传或待确认请求出现时取消。不强制结束活跃会话，分别验证开启和未开启临时接收时的行为。
+- [ ] **N16 常亮策略与静态画面保护** · `待扩展` · P2\
+  已有连接期间窗口常亮和本地播放器常亮。补用户可见的分场景设置和长时间静止保护。实测视频、幻灯片、音乐暗屏、暂停、后台、退出，恢复原亮屏状态且不泄露遮挡画面。
+- [ ] **N17 电影、办公、游戏使用预设** · `待扩展` · P2\
+  基于现有画质档、音画微调和自动策略，展示每个预设修改的参数与生效时间。切换、恢复自定义、兼容试用和重启后值一致。未验证的低延迟效果不作承诺。
+- [ ] **N18 自定义后台接收时长** · `待扩展` · P2\
+  现有临时接收固定 30 分钟，增加 15/60/120 分钟。验证计时从首次离开开始，重入不延长，取消与到期不打断现有投屏。相册、媒体库和网页授权不能随之延长。
+
+### 家庭影视中心
+
+从 [SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt)、[Catalog.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Catalog.kt)、[LibraryShelves.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryShelves.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[TvBitmap.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/TvBitmap.kt) 进入。目录浏览沿用只读和有界读取，海报、分组及搜索都要能处理不完整列表。
+
+- [ ] **N19 影视海报墙** · `待开发` · P2\
+  先读取同目录已授权的本地封面，支持列表与海报切换。缺图、坏图、离线和低内存时显示占位，快速滚动不串图，返回时找回焦点。默认不把片名发送给外部服务。
+- [ ] **N20 电视剧自动分组** · `待开发` · P2\
+  识别季集编号、中文集号和常见文件名。验证跨季、特别篇、重名、不同清晰度与第 2/10 集顺序。低置信度保留文件视图，分组不改变原文件，不误播其他剧集。
+- [ ] **N21 新增影片专区** · `待开发` · P2\
+  明确区分首次发现与文件修改时间。首轮建立基线后再添加、删除、改名和替换，检查新增结果及去重。离线或未登录的目录不泄露条目。
+- [ ] **N22 影片详情页** · `待开发` · P2\
+  从文件信息和选中后的媒体轨道显示时长、大小、分辨率、编码、音轨和字幕。信息缺失时可返回或试播，不在目录滚动时逐个打开大文件。
+- [ ] **N23 排序与筛选** · `待扩展` · P2\
+  目前按目录与自然集号排序。增加名称、时间、大小、已看和未完成筛选。切换视图不改用户队列顺序，清除筛选恢复焦点。明确自动下一集遵循的顺序并加回归测试。
+- [ ] **N24 多用户观看档案** · `待开发` · P3\
+  现有 SMB 账号隔离不能区分共用同一账号的家人。增加本地档案，隔离进度、已看、片单、书签和偏好。验证旧记录迁移、切换与删除，不能继承其他档案的凭据或会话。
+
+### 字幕与存储
+
+从 [Subtitles.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Subtitles.kt)、[Catalog.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Catalog.kt)、[SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt)、[MovieSource.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieSource.kt) 和 [LibraryMovie.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryMovie.kt) 进入。现有外部字幕在目录匹配和 SMB 读取两处都限定了 SRT，只改文件选择器无法完成格式扩展。
+
+- [ ] **N25 外挂 ASS、SSA、WebVTT** · `待扩展` · P2\
+  明确每种格式的文本、时间戳和样式支持程度。覆盖编码、多语言同名、重叠、超限和损坏文件。字幕失败仍能播放视频、切轨或关闭字幕，保留 SRT 兼容性。
+- [ ] **N26 双语字幕** · `待开发` · P2\
+  首版可先选两份已有 SRT，主副字幕独立选取和关闭。验证一轨缺失、长句、重叠、暂停、拖动、倍速、校时和切集，避免重复渲染或遮挡控制条。
+- [ ] **N27 字幕样式自定义** · `待扩展` · P2\
+  在已有字号和背景上增加颜色、描边、透明度和垂直位置。提供预览、恢复默认与偏好保存。分别标明外挂、内嵌轨实际支持范围，在小屏和双行字幕下检查边缘裁切。
+- [ ] **N28 WebDAV 与 NFS 媒体源** · `待预研` · P3\
+  各做一条只读验证路径，比较依赖、协议支持、认证、列目录、随机读取与断线恢复。给出两张独立结果表。可行后再抽象媒体源，保留 SMB 原行为与不同来源的身份隔离。
+- [ ] **N29 U 盘与移动硬盘播放** · `待开发` · P2\
+  从电视系统允许用户选择的存储入口读取目录，支持字幕和跳转。验证无文件选择器、拒绝授权、拔盘、重挂与同名卷，丢失访问权时停止读取并给出重新选择入口。
+- [ ] **N30 进度备份与恢复** · `待开发` · P3\
+  设计版本化、由用户主动导入导出的记录，列明包含的数据。文件需重新匹配，支持冲突预览、取消、损坏文件和重复导入。排除登录凭据、媒体链接、配对信息与日志。
+
+### 网络视频与手机遥控
+
+入口为 [NetworkSession.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/NetworkSession.kt)、[VideoSource.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/VideoSource.kt)、[NetworkVideo.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/NetworkVideo.kt)、[ClipServer.kt](app/src/main/kotlin/io/github/jqssun/airplay/clip/ClipServer.kt)。可复用 [Recovery.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/Recovery.kt) 的故障分类和 [MovieRemote.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieRemote.kt) 的命令隔离思路。先区分 AirPlay 直投、手机提交直链、短片上传和 DLNA 四条路径。
+
+- [ ] **N31 HLS 点播直链** · `待预研` · P2\
+  项目有 Media3 HLS 依赖，当前直链入口仅接 MP4。先用自有测试清单验证主清单、变体、媒体分片及字幕等每个请求的来源限制。验收包括拖动、切码率、过期和拒绝不合规子资源。保留 MP4 的原限制。
+- [ ] **N32 直播直链** · `待预研` · P3\
+  先验证 N31 的资源访问规则。再用自有直播源验证直播标识、追到最新位置、窗口过期与断线恢复。不把直播当成普通点播保存进度，停止后终止清单刷新。
+- [ ] **N33 网络视频自动恢复** · `待扩展` · P1\
+  AirPlay 与 SMB 已有恢复策略，新增的直链播放器报错后仍会结束本次请求。增加有上限的瞬时故障重试。验证从原位置继续、过期或无权限时停止重试，切换来源或退出后旧回调不可重新播放。
+- [ ] **N34 单部短片手机遥控** · `待开发` · P2\
+  完整传输后由用户选择是否继续遥控这一部，支持暂停、继续、前后跳和重播。关闭手机网页不打断本地播放，换片、退出和撤销后旧命令失效。保持单文件限制。
+- [ ] **N35 直链视频手机遥控** · `待开发` · P2\
+  在电视确认播放后单独授权控制当前视频。验证暂停、定位、状态同步、手机断开与重连。一次提交链接的权限不能直接控制其他会话，状态中不返回完整视频地址。
+- [ ] **N36 手机调节播放器音量** · `待扩展` · P2\
+  DLNA 已有播放器音量与静音。为获授权的网页遥控增加相同能力，限制在对应播放器。验收覆盖上下限、静音恢复、电视端变更同步和旧会话请求。不得修改其他应用或系统总音量。
+
+### DLNA 兼容与共存
+
+从 [RendererDescription.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererDescription.kt)、[RendererDiscovery.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererDiscovery.kt)、[RendererServer.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererServer.kt)、[RendererEvents.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererEvents.kt) 与 [NetworkVideo.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/NetworkVideo.kt) 进入。先取得 V08 的实际对照结果。
+
+- [ ] **N37 DLNA 更多媒体格式** · `待预研` · P2\
+  按控制端、容器、编码、电视、来源和定位能力建立样片矩阵。设备声明、接收校验与播放器能力一致后再开放相应格式。记录不可播放原因，不能把协议发现成功算成播放成功。
+- [ ] **N38 DLNA 与 AirPlay 同时待命** · `待预研` · P3\
+  当前打开 DLNA 会暂停空闲 AirPlay。先验证双广播、两个请求竞争、来源确认、网络变化、退出和恢复。允许发现两个入口时也只授权一个播放会话，保护本地免打扰、手动暂停及已在播内容。保留单独开启模式。
+
+## 代码入口
+
+业务代码根目录为 [app/src/main/kotlin/io/github/jqssun/airplay](app/src/main/kotlin/io/github/jqssun/airplay)，手机页面在 [assets](app/src/main/assets)，Android 测试在 [单元测试目录](app/src/test/kotlin/io/github/jqssun/airplay)，独立脚本在 [tests](tests)。下面按改动位置选择回归，涉及前后端契约时两侧一起测。
+
+| 改动位置 | 最先阅读 | 优先回归 |
+| --- | --- | --- |
+| 首页、导航、焦点、权限 | [MainScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt)、[Harbor.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/Harbor.kt)、[TvFocus.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/TvFocus.kt)、[Permissions.kt](app/src/main/kotlin/io/github/jqssun/airplay/Permissions.kt) | [TvSmokeTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/TvSmokeTest.kt)、[HomeTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/HomeTvTest.kt)，用方向键走完，检查返回焦点 |
+| 接收服务、免打扰、后台 | [MainActivity.kt](app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt)、[MainViewModel.kt](app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt)、[AirPlayService.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt)、[CastControl.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastControl.kt) | [DeviceManagementTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/DeviceManagementTest.kt)、[ReceiverObserverTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/ReceiverObserverTest.kt)、[LocalExperienceTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LocalExperienceTest.kt) |
+| 镜像、音乐、AirPlay 直投 | [VideoPipeline.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt)、[VideoRenderer.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt)、[FirstFrames.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/FirstFrames.kt)、[MusicSleepTimer.kt](app/src/main/kotlin/io/github/jqssun/airplay/audio/MusicSleepTimer.kt)、[AirPlayVideoPlayer.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/AirPlayVideoPlayer.kt) | [MirrorStabilityTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MirrorStabilityTest.kt)、[MusicSleepTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MusicSleepTest.kt)、[StabilityTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/StabilityTest.kt)、[mirror.sh](tests/mirror.sh) |
+| 报告和网络诊断 | [CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[LocalChecks.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/LocalChecks.kt)、[LinkProbe.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/LinkProbe.kt)、[OneTimeReport.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/OneTimeReport.kt)、[diagnostics.html](app/src/main/assets/diagnostics.html)、[report.html](app/src/main/assets/report.html) | [CastDiagnosticsTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/CastDiagnosticsTest.kt)、[diagnostics.sh](tests/diagnostics.sh)、[tools.sh](tests/tools.sh) |
+| 共享、进度、字幕 | [LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt)、[MovieRecovery.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieRecovery.kt)、[Subtitles.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Subtitles.kt) | [LibraryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LibraryTest.kt)、[LibraryLoopbackTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LibraryLoopbackTest.kt)、[MovieRecoveryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MovieRecoveryTest.kt)、[with-smb.py](tests/with-smb.py) |
+| 影片与手机遥控 | [LibraryMovie.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryMovie.kt)、[MovieControls.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieControls.kt)、[MovieRemote.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieRemote.kt)、[remote.html](app/src/main/assets/remote.html) | [MovieFeaturesTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MovieFeaturesTest.kt)、[HomeFeaturesTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/HomeFeaturesTest.kt)、[remote.sh](tests/remote.sh) |
+| 相册与单部短片 | [PhotoAlbum.kt](app/src/main/kotlin/io/github/jqssun/airplay/photo/PhotoAlbum.kt)、[PhotoServer.kt](app/src/main/kotlin/io/github/jqssun/airplay/photo/PhotoServer.kt)、[ClipServer.kt](app/src/main/kotlin/io/github/jqssun/airplay/clip/ClipServer.kt)、[ClipPlayback.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/ClipPlayback.kt)、[album.html](app/src/main/assets/album.html)、[clip.html](app/src/main/assets/clip.html) | [PhotoAlbumTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/PhotoAlbumTest.kt)、[ClipServerTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/ClipServerTest.kt)、[album.sh](tests/album.sh)、[clip.sh](tests/clip.sh) |
+| 工具授权、视频直链 | [QuickGate.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/QuickGate.kt)、[ShareReport.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/ShareReport.kt)、[LinkReceiver.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/LinkReceiver.kt)、[VideoSource.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/VideoSource.kt)、[quick.html](app/src/main/assets/quick.html)、[link.html](app/src/main/assets/link.html) | [HomeTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/HomeTvTest.kt)、[LocalExperienceTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LocalExperienceTest.kt)、[tools.sh](tests/tools.sh) |
+| DLNA | [RendererDiscovery.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererDiscovery.kt)、[RendererServer.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererServer.kt)、[RendererEvents.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/RendererEvents.kt)、[NetworkSession.kt](app/src/main/kotlin/io/github/jqssun/airplay/network/NetworkSession.kt) | [RendererTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/RendererTest.kt)、[renderer.sh](tests/renderer.sh)、V08 |
+
+### 改动时易遗漏的约束
+
+1. **凭据和身份**　当前共享只读，发现范围为公布 `_smb._tcp.` 的私网 IPv4 主机及 445 端口。选择候选会清空原凭据。`Entry.identity` 依赖主机、目录、账号、文件名、大小和修改时间。改 N01–N03、N07–N08、N24、N30 前先设计旧数据匹配、失效与清除。现有进度只存不可直接还原片名的标识，无法由旧记录单独生成跨目录片单。
+2. **目录与容量**　最多 8 个收藏，进度和已看各 100 条，临时队列 100 项。单目录检查 2,000 项，结果不完整时不推断自然下一集。外挂 SRT 单文件上限 1 MiB、10,000 条。照片总量 40 张，单张 2 MiB，另受堆内存预算约束。单部短片 256 MiB、10 分钟。调整上限需连同网页提示、服务校验、内存与压力测试一起评估。
+3. **授权与生命周期**　手机网页走可信局域网 HTTP。工具选择、报告、相册主人、访客、影片遥控和视频提交的权限分开。`WhileToolOpen` 和 `LeaveWhenHidden` 在 `ui/ShareReport.kt`。切后台时不能依赖下一帧重绘才撤销授权，恢复时旧任务不得重启。播放器、队列、计时器和异步回调都要校验所属会话。
+4. **联网播放**　直链限定公网域名、HTTPS 443、可用公网 IPv4、路径以 `.mp4` 结尾，禁用重定向和代理。DLNA 另允许控制设备从自己的私网 IPv4 地址提供 HTTP 视频。不要放宽到任意内网地址。播放器和诊断只处理必要信息，不记录带查询参数的完整地址。
+5. **新入口与电视交互**　现有首页 6 个入口。优先复用「投屏指南」「设置 → 更多工具」「设置 → 连接诊断」和播放菜单。注意窄屏文字、首次焦点、遥控器长按、返回路径、拒绝授权及错误后可恢复操作。
+
+## 构建与回归
+
+### 环境与版本
+
+| 项目 | 2.1 基线 |
+| --- | --- |
+| 应用 | `home.jingyu.cast.preview`，`versionCode = 14`，`versionName = "2.1.0-alpha1"`。稳定版 `home.jingyu.cast` 使用独立数据目录 |
+| 工具链 | JDK 17、Android SDK Platform 37.0、Build Tools 36.0.0、Gradle Wrapper 9.8.1。设置 `JAVA_HOME` 和 `ANDROID_HOME` |
+| 平台 | 最低 API 24，编译和目标 API 37。`arm64-v8a`、`armeabi-v7a`、`x86_64` |
+| 实现 | Kotlin、Compose、Media3 1.11.1、SMBJ、NanoHTTPD、OkHttp、Android NSD、原生 AirPlay 接收库 |
+| 配置 | [应用构建](app/build.gradle.kts)、[依赖版本](gradle/libs.versions.toml)、[清单](app/src/main/AndroidManifest.xml)、[原生依赖准备](tools/prepare-native.sh)、[第三方说明](NOTICE.md) |
+
+### 执行顺序
+
+在仓库根目录用 Bash 执行。首次配置需要下载依赖。原生脚本会校验上游归档并提取三种 ABI 的库。Git 不跟踪 `app/src/main/jniLibs/`。
+
+```bash
+./tools/prepare-native.sh
+./gradlew :app:assembleDebug
+```
+
+只改一个模块时可先跑相关套件。以下以 N04 的既有回归为例，新增定时行为还需要补对应测试。调试包与发行包签名可能不同，避免覆盖保存有用户数据的电视安装。
+
+```bash
+./gradlew :app:testDebugUnitTest --tests '*MusicSleepTest' --tests '*HomeFeaturesTest' --tests '*HomeTvTest'
+```
+
+完整回归先准备临时只读 SMB 共享和 DLNA 测试依赖。`tests/with-smb.py` 在本机回环随机端口启用样片共享，退出时清理。直接跑普通单元测试可能跳过依赖共享的用例，检查 XML 的 `skipped` 字段。
+
+```bash
+python3 -m venv build/test-python
+source build/test-python/bin/activate
+python3 -m pip install impacket==0.13.1 async-upnp-client==0.49.2
+python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun
+./gradlew :app:assembleRelease :app:lintRelease
+bash tests/mirror.sh
+bash tests/renderer.sh
+```
+
+手机网页的集成测试读取当前 Release 编译产物。先确认 Node.js 能加载 `playwright-core`，`CHROME` 和 `WEBKIT` 指向相应浏览器的可执行文件。与上一步使用同一个 Gradle 缓存。按顺序运行，避免并发覆盖测试临时文件。
+
+```bash
+node -p "require.resolve('playwright-core')"
+for browser in chromium webkit
+do
+  for suite in album remote diagnostics clip tools
+  do
+    JINGYU_BROWSER="$browser" bash "tests/$suite.sh" || exit 1
+  done
+done
+```
+
+- 结果定位在 `app/build/test-results/testDebugUnitTest/TEST-*.xml`、`app/build/reports/tests/testDebugUnitTest/index.html` 和 `app/build/reports/lint-results-release.xml`。浏览器和协议脚本记录命令、引擎及通过/失败输出。
+- 短片传输压力测试可另跑 `JINGYU_STRESS=1 JINGYU_BROWSER=chromium bash tests/clip.sh`，先预留超过 384 MiB 空间。真实解码和家庭网络按 V 清单复测。
+- 更多细节见 [构建与来源](README.md#开发与来源)、[可复现检查](docs/home-experience-verification.md#可以复现的检查) 和 [独立镜像测试](docs/optimization-verification.md#在独立-android-模拟器验证镜像画面)。
+
+### 交付与发布状态
+
+2.1 的 APK、源码包和专用摘要文件在原构建工作区的 `dist/`，该目录由 Git 忽略。新克隆缺少这些文件属于预期。仓库内另有 [PDF 指南](docs/JingyuCast-Home.pdf) 和 [离线网页版](docs/home-experience.html)。
+
+| 文件 | 核对时的 SHA-256 |
+| --- | --- |
+| `JingyuCast-2.1.0-alpha1.apk` | `a127274ea96ed5c33b4f772577630bba859b1ad9c57a70dd78403634fba525fb` |
+| `JingyuCast-source-2.1.0-alpha1.zip` | `369a259dcd4e2619969ce7a257f8931d7d99c4f339c1ec30d3b8508c6ecf13c6` |
+| `JingyuCast-Home.pdf` | `f17040f1cfb8d616b90f37c2e3dee4350bd3289fcaf4c04f8c1a5d364711b313` |
+
+仅在持有这批交付物的工作区复核。APK 内 `revision` 应为 `de203cb803408445a9de04c7e3f7ee1ac837f6d4`。APK v2、v3 签名和对齐检查已通过，与 2.0 预览版的包名、签名证书、权限清单一致。签名证书指纹另见 [安装包核对](docs/home-experience-verification.md#安装包核对)。
+
+```bash
+(cd dist && sha256sum -c JingyuCast-2.1.0-alpha1.sha256)
+unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textproto
+```
+
+后续发版先确认范围与版本。以下为操作提示，不表示已安排发布。
+
+1. 升级版本时同步检查 [应用版本](app/build.gradle.kts)、[签名脚本](tools/sign.sh)、[源码打包](tools/package-source.sh)、[APK 检查](tests/check-apk.py) 中的版本与文件名。源码脚本显式列举根目录文件，当前未列入 `todo.md`。若源码包也用于交接，应将其纳入打包并检查归档。
+2. 使用与发行源码同一提交的构建产物，核对 APK 内提交号。现有 `tools/sign.sh` 读取未签名 Release 包，只在有原签名材料的环境使用。不要把密钥、口令、`local.properties` 或用户媒体写入 Git、报告或源码包。
+3. 签名后运行 `python3 tests/check-apk.py`。从干净的发布源码树执行 `./tools/package-source.sh`，避免把 `docs/` 下未跟踪的草稿一起打包。更新交付文件摘要、[使用说明](README.md)、测试记录与变更说明。推送、合并、发布分别按实际授权和结果登记。
+
+## 更新交接记录
+
+### 每次接手或收尾时
+
+1. **认领**　保留编号，在对应条目修改状态并记录负责人、日期、分支和下一步。多人并行时说明共享的数据格式、接口或文件。新增需求从 N39 起编号，避免重排旧 ID。
+2. **进行中**　按实际结果使用 `开发中`、`待回归`、`待真机` 或 `阻塞`。阻塞时写清失败条件、已尝试方法、剩余可做部分和解除条件。预研结论为不可行或暂缓时，记录依据，不勾完成。
+3. **完成**　对照单项验收条件，补自动化结果及必要的设备证据。通过后标 `已完成` 并勾选。若只完成代码，保留未测状态。记录提交、报告或测试路径，明确哪些结果仍来自模拟环境。
+4. **对账**　同步修改顶部进度和分版本统计。出现新状态时给统计表加列，确保每项只计一次。保留 H 清单作为历史快照。版本发生变化时更新基线、归档位置和验证数字，不要沿用旧包摘要。
+
+### 交接日志
+
+| 日期 | 范围 | 状态与证据 | 下一步 |
+| --- | --- | --- | --- |
+| 2026-12-28 | 2.1 功能分支 | [`de203cb`](https://github.com/fttz8706/jingyutouping/commit/de203cb803408445a9de04c7e3f7ee1ac837f6d4) 已推送，[本地回归记录](docs/home-experience-verification.md)已入库 | 按 V 清单做硬件验收 |
+| 2026-12-29 | 交接盘点 | 核对远端分支、源码、既有测试结果及文件摘要。建立 H、V、N 三组清单，未改应用功能 | 依据用户下一项指令接手。尚无 N 项在开发 |
+
+后续追加记录可直接复制下面的格式，删掉不适用项。
+
+```text
+日期 / 编号 / 负责人 / 状态
+分支与提交（注明本地或已推送）
+已实现范围、尚缺行为和关键决策
+验证命令、环境、通过/失败/跳过数及证据路径
+真机结果、遗留风险或阻塞条件
+下一步能直接执行的动作与入口文件
+```
