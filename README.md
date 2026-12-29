@@ -1,6 +1,6 @@
 # 镜屿投屏 · jingyutouping
 
-当前分支为 **2.1.0-alpha1 家庭播放预览版**，从 [2.0 电视体验与性能优化](https://github.com/fttz8706/jingyutouping/commit/76ff314de43df798f393c04960e4a6d813737e17) 继续开发。日常使用可选择 [main 上的 1.1 稳定版](https://github.com/fttz8706/jingyutouping/tree/main)。
+当前分支为 **2.2 日常使用开发版**，基于 [2.1.0-alpha1 家庭播放预览版](https://github.com/fttz8706/jingyutouping/tree/feature/2.1-home-experience)。2.2 尚未发版，以下安装包和指南对应 2.1 及更早版本。开发进度见 [todo.md](todo.md#日常使用)。
 
 [2.1 家庭播放指南](docs/JingyuCast-Home.pdf) · [网页版指南](docs/home-experience.html) · [验证记录与真机清单](docs/home-experience-verification.md)
 
@@ -17,6 +17,12 @@
 [设备切换指南](docs/JingyuCast-Devices.pdf) · [设备管理验证](docs/devices-verification.md) · [局域网诊断预览](docs/diagnostics-mobile.png) · [音乐睡眠指南](docs/JingyuCast-Music.pdf) · [音乐测试记录](docs/music-verification.md) · [照片轮播指南](docs/JingyuCast-Album.pdf) · [相册测试记录](docs/album-verification.md) · [家庭媒体库指南](docs/JingyuCast-Library.pdf) · [手机遥控界面](docs/remote-mobile.png) · [投屏使用指南](docs/JingyuCast-Guide.pdf) · [测试记录与真机验收](docs/verification.md) · [音画校准视频（20 秒）](docs/JingyuCast-Sync.mp4) · [照片发送界面](docs/album-mobile.png)
 
 把 Redmi 电视变成局域网内的 AirPlay 接收端。**只在电视上安装 APK**。iPhone、Mac Pro、Mac mini 使用控制中心或浏览器，使用原有投屏功能无需应用账号或云端中转。
+
+## 2.2 开发中
+
+**视频睡眠定时**　播放「家庭媒体库」里的影片时，按遥控器上键，选择「睡眠定时」，可设 15、30、45、60 或 90 分钟。播放进度栏会显示剩余时间。再次进入可取消或从现在重新计时。
+
+暂停和切集时继续计时，返回目录即取消。到点后电视停止当前影片，按原有续播规则保存有效进度并返回列表。若正在倒数播放下一集，倒数会结束，已看标记保留。定时不会关闭电视或改变自动连播设置。
 
 ## 2.1 家庭播放
 

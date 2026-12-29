@@ -1,0 +1,44 @@
+# 镜屿投屏 · Agent 接手指南
+
+镜屿投屏是家庭局域网里的 Android TV 接收端。只需在电视安装 APK，iPhone 和 Mac 通过 AirPlay 或浏览器投送。项目为单模块 `:app`，使用 Kotlin、Jetpack Compose 和 Media3，最低支持 Android 7.0（API 24）。
+
+## 接手先看
+
+1. 运行 `git status --short --branch`，保留已有改动。2.2 在 `feature/2.2-daily-use` 开发，基于 `feature/2.1-home-experience`。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
+2. 从 [README](README.md#22-开发中) 了解开发版与 2.1 的用户操作。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
+3. [2.1 验证记录](docs/home-experience-verification.md) 包含自动化结果。Redmi 电视、iPhone 和 Mac 的家庭网络联机验收仍待完成，尤其是 DLNA 兼容性。
+
+## 从哪里读代码
+
+以下路径相对 [Kotlin 源码目录](app/src/main/kotlin/io/github/jqssun/airplay)。`MainActivity.kt` 处理权限并绑定 `service/AirPlayService.kt`。`viewmodel/MainViewModel.kt` 的 `observeReceiver()` 汇总接收状态，`ui/MainScreen.kt` 据此切换投屏画面和待机首页。
+
+| 改动方向 | 入口与职责 |
+| --- | --- |
+| 电视首页与设置 | `ui/Harbor.kt` 的 `Page`、`open()`、`back()` 管导航，`ui/TvFocus.kt` 管焦点，`Prefs.kt` 定义偏好。用遥控器检查初始焦点、方向键导航和返回后的焦点恢复。 |
+| AirPlay 接收 | `AirPlayService` 管启停和原生回调，`bridge/NativeBridge.kt` 对接 JNI，`discovery/NsdServiceManager.kt` 发布服务，`service/CastControl.kt` 管会话。服务已运行时，仍需检查局域网权限、IP 和广播状态。 |
+| 镜像、直投与音乐 | 镜像解码和显示看 `renderer/VideoRenderer.kt`、`renderer/VideoPipeline.kt`，AirPlay 视频直投看 `renderer/AirPlayVideoPlayer.kt`，音乐遥控和定时看 `audio/`。 |
+| 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`ui/MovieSleepTimer.kt` 管跨集定时，`ui/LibraryMovie.kt` 管单集播放。`library/` 下的 `SmbLibrary.kt`、`LibraryStore.kt`、`MovieRemote.kt` 分别负责只读 SMB 共享、收藏与进度、手机遥控。 |
+| 扫码工具与诊断 | [手机网页](app/src/main/assets) 由电视上的 NanoHTTPD 提供。工具选择看 `discovery/QuickGate.kt`，相册和单部短片看 `photo/`、`clip/`，投屏报告看 `service/CastDiagnostics.kt`。改接口时同步核对 HTML。 |
+| 视频直链与 DLNA 试用 | 两者共用 `ui/NetworkVideo.kt` 和 `network/NetworkSession.kt`，独立于 AirPlay 直投。取流限制看 `network/VideoSource.kt`，DLNA 发现、控制与事件看 `network/Renderer*.kt`。 |
+
+## 改动边界
+
+- **会话隔离**　换设备或换片后，旧回调、计时器和遥控指令不能影响新会话。免打扰只暂停空闲接收，退出时按原状态恢复。
+- **手机授权**　局域网 HTTP 工具各自授权。媒体库由电视先选片，手机只控制当前播放和已授权队列。切后台时立即撤销网页授权，参考 `ui/ShareReport.kt` 的 `WhileToolOpen` 和 `LeaveWhenHidden`。临时后台接收仅延续 AirPlay。
+- **网络与隐私**　手机直链仅接受公网 HTTPS MP4（443 端口），禁用跳转。DLNA 额外允许控制端从自身私网 IPv4 提供 HTTP 视频。电视确认后才取流。日志和报告中不写入凭据、配对码、片名或完整链接。
+
+## 构建与验证
+
+准备 JDK 17、Android SDK Platform 37.0 和 Build Tools 36.0.0。设置 `JAVA_HOME` 和 `ANDROID_HOME` 后，在仓库根目录执行以下命令。
+
+```bash
+./tools/prepare-native.sh          # 首次构建或缺少 jniLibs 时执行
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest   # 聚焦单个套件可追加 --tests '*HomeTvTest'
+```
+
+- **原生库**　`prepare-native.sh` 校验上游 APK 并提取预编译库。Gradle 直接打包 `app/src/main/jniLibs/`，不会编译 `app/src/main/cpp/`。预览版应用 ID 为 `home.jingyu.cast.preview`，需保留 [JNI 命名空间](NOTICE.md) `io.github.jqssun.airplay`。
+- **按改动回归**　[代码与测试对照表](todo.md#代码入口) 列出各模块的用例。普通单测可能跳过 SMB 回环用例。装好 `impacket` 后运行 `python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun`，检查测试 XML 的 `skipped`。
+- **集成验证**　先运行 `./gradlew :app:assembleRelease :app:lintRelease`，再按需运行 `bash tests/mirror.sh`、`bash tests/renderer.sh` 或手机网页测试。依赖和双浏览器命令见[完整回归步骤](todo.md#构建与回归)。
+
+交接功能变更时，按 [todo.md 的记录方式](todo.md#更新交接记录) 保留任务编号，写明实际验证结果、未测项和下一步。用户操作有变化时同步更新 [README.md](README.md)。

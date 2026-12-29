@@ -1,35 +1,38 @@
 # 镜屿投屏开发交接与待办
 
-**更新于 2026-12-29 · 当前功能基线为 2.1.0-alpha1 · Android TV 接收端**
+**更新于 2026-12-29 · 2.2 日常使用开发中 · 基线 2.1.0-alpha1 · Android TV 接收端**
 
 [接手顺序](#接手顺序) · [已开发功能](#已开发功能) · [验收与阻塞](#验收与阻塞) · [后续开发清单](#后续开发清单) · [代码入口](#代码入口) · [构建与回归](#构建与回归) · [更新交接记录](#更新交接记录)
 
 ## 接手顺序
 
-**从包含 [`de203cb`](https://github.com/fttz8706/jingyutouping/commit/de203cb803408445a9de04c7e3f7ee1ac837f6d4) 的分支接手。** 核对时，`origin/feature/2.1-home-experience` 已包含全部旧功能分支。`origin/main` 仍为 1.1.0，直接从它起步会缺少 1.2 至 2.1 的工作。
+**2.2 开发分支为 `feature/2.2-daily-use`**，从本地 `feature/2.1-home-experience` 的 `b54e4c3` 切出，保留 2.1 的交接清单。
+
+核对时，`origin/feature/2.1-home-experience` 已包含全部旧功能分支。`origin/main` 仍为 1.1.0，直接从它起步会缺少 1.2 至 2.1 的工作。
 
 | 工作 | 可核对的进度 | 还差什么 |
 | --- | --- | --- |
 | 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
-| 后续增量 | **0/38 已完成**，15 项待开发、15 项待扩展、8 项待预研 | N01–N38 是候选方向。当前没有已登记的在做项或已承诺的发布日期 |
+| 后续增量 | **0/38 已完成**，15 项待开发、14 项待扩展、8 项待预研、1 项待真机 | N04 视频睡眠定时已实现，定向回归 70/70 通过。其余 37 项仍为候选 |
 | 发布 | 2.1 分支已推送，签名 APK、源码包、指南已在本地校验 | 未合并到 `main`，未将 2.1 安装包发布为 GitHub Release |
 
-1. 先看 [2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
+1. 先看 [2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
 2. 核对工作树和远端，再决定开发起点。以下命令只检查分支和更新远端引用，不切换分支。
 
 ```sh
 git status --short --branch
 git fetch --no-tags origin
-git log -1 --oneline origin/feature/2.1-home-experience
+git log -1 --oneline HEAD
+git merge-base --is-ancestor b54e4c3 HEAD
 git merge-base --is-ancestor de203cb803408445a9de04c7e3f7ee1ac837f6d4 origin/feature/2.1-home-experience
 git branch -r --no-merged origin/feature/2.1-home-experience
 ```
 
-3. 本次核对时，`main` 为 `ad342e7`，2.1 的父提交为 `76ff314`。上面最后两条命令的预期结果依次为退出码 0、无未合入的远端分支。若结果改变，先比较提交祖先和功能差异。开新分支时从核实后的完整代码起步，保留本文件的最新修订和已有工作。
-4. 用户指定任务时按对应编号接手。需要选下一项时，**有设备先跑 V01、V02、V08。无设备可先做 N04 视频定时**。N04 能复用音乐计时经验和影片进度测试，且不必先改账号保存方式。Mac 使用频繁时优先评估 N01–N03 的设备身份和进度归属。
-5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。上次推送的最新提交是 2.1 功能提交。文档提交不会改变既有 APK 内的版本号或构建提交号。
+3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。两个祖先检查均应返回 0。若远端有后续提交，先比较差异，保留本地工作。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并按 N04 补验视频定时。无设备可接 N05，复用 N04 的切集和到期测试。N01–N03 先评估设备身份和进度归属。
+5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 尚未推送或发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
 
@@ -115,15 +118,15 @@ H 编号沿用上一轮调研，H16 是额外完成的临时接收。勾选表�
 
 N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已有相邻能力写在条目里，不折算成完工百分比。分组、优先级及验收标准供排期参考，尚未定版。版本号可调整，编号保持不变。
 
-| 建议版本 | 候选范围 | 待开发 | 待扩展 | 待预研 | 已完成 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 2.2 | [日常使用](#日常使用) N01–N10 | 4 | 5 | 1 | 0/10 |
-| 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 2 | 0/8 |
-| 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 5 | 1 | 0 | 0/6 |
-| 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0/6 |
-| 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0/6 |
-| 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0/2 |
-| 合计 | 6 个候选版本 | 15 | 15 | 8 | **0/38** |
+| 建议版本 | 候选范围 | 待开发 | 待扩展 | 待预研 | 待真机 | 已完成 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2.2 | [日常使用](#日常使用) N01–N10 | 4 | 4 | 1 | 1 | 0/10 |
+| 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 2 | 0 | 0/8 |
+| 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 5 | 1 | 0 | 0 | 0/6 |
+| 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0 | 0/6 |
+| 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0 | 0/6 |
+| 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0 | 0/2 |
+| 合计 | 6 个候选版本 | 15 | 14 | 8 | 1 | **0/38** |
 
 - **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。预研做完只记录结论。
 - **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
@@ -131,11 +134,11 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 
 ### 首批工作怎么拆
 
-当前 6 项 P1 可按下表切入。每行给出能先验证的一小步，实际范围按用户选择确定。
+首批 6 项 P1 的入口与注意事项见下表。每行给出能先验证的一小步，实际范围按用户选择确定。
 
 | 涉及事项 | 第一步 | 容易漏掉的关系 |
 | --- | --- | --- |
-| N04 视频定时 | 先写可注入时钟的到期、重设、取消测试，复用音乐计时器防止旧定时误触发的做法 | `ViewingControls` 随单集创建。若约定跨集保留定时，应让计时状态由播放会话持有。到期与片尾倒数同时发生时只能结束一次 |
+| N04 视频定时 | 用 [MovieSleepTest](app/src/test/kotlin/io/github/jqssun/airplay/MovieSleepTest.kt) 验证时钟和切集，用 [HomeTvTest](app/src/test/kotlin/io/github/jqssun/airplay/HomeTvTest.kt) 验证遥控器和到期退出 | [MoviePlayback](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieSleepTimer.kt) 持有跨集定时。`ViewingControls` 随单集重建。到期优先于手动、自动和手机选集 |
 | N05 跳过片头片尾 | 给短片、续播、手动拖回和倒计时冲突写时间轴用例 | 与 N04 共用片尾决策，保留本集播完停、取消连播和 A–B 循环语义 |
 | N01、N02、N03 共享登录与续播 | 先列出同机换 IP、同名异机、换账号和替换文件四种预期，再改授权或记录格式 | 设备身份、读取权限、影片标识是三次独立判断。可先在已登录且已授权目录上做 N02，无需等待永久凭据功能 |
 | N33 直链恢复 | 从 `NetworkVideo.kt` 中 `NetworkPlayer` 的 `onPlayerError` 回调入手，先用本地应答模拟一次断流和过期链接 | 只在当前授权请求内恢复。与 N31、N32 的清单和直播支持分开交付 |
@@ -150,8 +153,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
   现有进度只与本次登录列出的当前目录匹配。汇总已授权收藏中的未看完影片，按最近观看排序。验收时检查两个目录同名影片、不同账号、文件替换、离线收藏、撤权和清除进度，未授权目录不显示片名。
 - [ ] **N03 Mac 地址变更恢复** · `待扩展` · P1\
   现有服务发现只填地址，IP 参与影片标识。增加旧地址失效后的候选匹配和确认更新。验收时分别模拟同一设备换地址、另一台同名设备、取消更新。不能仅凭名称发送密码或迁移进度。
-- [ ] **N04 视频睡眠定时** · `待扩展` · P1\
-  已有音乐定时和「本集播完停」。媒体库增加 15/30/45/60/90 分钟及取消。到期保存有效进度、停止本机播放、取消待播倒数。测试暂停、切集、重设、退出和临近片尾，不关电视，不修改长期连播设置。
+- [ ] **N04 视频睡眠定时** · `待真机` · P1\
+  电视播放设置提供 15/30/45/60/90 分钟、重设和取消。暂停、重试和切集保留截止时间，退出播放清除。到期走现有播放器退出流程，保存有效进度并取消待播倒数，不关电视，不修改长期连播设置。
+  - 2026-12-29 · Codex · `feature/2.2-daily-use` · 本地 `662dd86`。见[回归命令](#执行顺序)和[交接日志](#交接日志)。
+  - 真机补验时，播放一部长片并在中段暂停到期，确认重开时可续播。再试切集、重设、手动退出后重开，以及在片尾倒数时到期，确认不再连播、已看标记保留。
 - [ ] **N05 按目录跳过片头片尾** · `待开发` · P1\
   先支持手填片头和片尾秒数、单次取消和目录重置。验证短片、续播点、手动拖回、A–B 循环及本集播完停。每集只触发一次，不跳过整集，区分跳过片尾与自然播完。
 - [ ] **N06 电视端影片搜索** · `待开发` · P2\
@@ -291,10 +296,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 ./gradlew :app:assembleDebug
 ```
 
-只改一个模块时可先跑相关套件。以下以 N04 的既有回归为例，新增定时行为还需要补对应测试。调试包与发行包签名可能不同，避免覆盖保存有用户数据的电视安装。
+N04 可先跑定时和遥控器用例。调试包与发行包签名可能不同，避免覆盖保存有用户数据的电视安装。
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests '*MusicSleepTest' --tests '*HomeFeaturesTest' --tests '*HomeTvTest'
+./gradlew :app:testDebugUnitTest --tests '*MovieSleepTest' --tests '*HomeTvTest'
 ```
 
 完整回归先准备临时只读 SMB 共享和 DLNA 测试依赖。`tests/with-smb.py` 在本机回环随机端口启用样片共享，退出时清理。直接跑普通单元测试可能跳过依赖共享的用例，检查 XML 的 `skipped` 字段。
@@ -322,6 +327,16 @@ do
 done
 ```
 
+在已安装 `impacket` 的环境中，以下命令可复测 N04 和相关的媒体库、遥控器、音乐定时用例。共 11 个测试类，含临时 SMB 共享。
+
+```bash
+python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun \
+  --tests '*MovieSleepTest' --tests '*HomeTvTest' --tests '*HomeFeaturesTest' \
+  --tests '*MovieFeaturesTest' --tests '*LocalExperienceTest' --tests '*MusicSleepTest' \
+  --tests '*LibraryTest' --tests '*LibraryMediaTest' --tests '*LibraryLoopbackTest' \
+  --tests '*MovieRecoveryTest' --tests '*MovieSourceRecoveryTest'
+```
+
 - 结果定位在 `app/build/test-results/testDebugUnitTest/TEST-*.xml`、`app/build/reports/tests/testDebugUnitTest/index.html` 和 `app/build/reports/lint-results-release.xml`。浏览器和协议脚本记录命令、引擎及通过/失败输出。
 - 短片传输压力测试可另跑 `JINGYU_STRESS=1 JINGYU_BROWSER=chromium bash tests/clip.sh`，先预留超过 384 MiB 空间。真实解码和家庭网络按 V 清单复测。
 - 更多细节见 [构建与来源](README.md#开发与来源)、[可复现检查](docs/home-experience-verification.md#可以复现的检查) 和 [独立镜像测试](docs/optimization-verification.md#在独立-android-模拟器验证镜像画面)。
@@ -345,7 +360,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 
 后续发版先确认范围与版本。以下为操作提示，不表示已安排发布。
 
-1. 升级版本时同步检查 [应用版本](app/build.gradle.kts)、[签名脚本](tools/sign.sh)、[源码打包](tools/package-source.sh)、[APK 检查](tests/check-apk.py) 中的版本与文件名。源码脚本显式列举根目录文件，当前未列入 `todo.md`。若源码包也用于交接，应将其纳入打包并检查归档。
+1. 升级版本时同步检查 [应用版本](app/build.gradle.kts)、[签名脚本](tools/sign.sh)、[源码打包](tools/package-source.sh)、[APK 检查](tests/check-apk.py) 中的版本与文件名。源码脚本显式列举根目录文件，当前未列入 `todo.md` 和 `AGENT.md`。若源码包也用于交接，应将其纳入打包并检查归档。
 2. 使用与发行源码同一提交的构建产物，核对 APK 内提交号。现有 `tools/sign.sh` 读取未签名 Release 包，只在有原签名材料的环境使用。不要把密钥、口令、`local.properties` 或用户媒体写入 Git、报告或源码包。
 3. 签名后运行 `python3 tests/check-apk.py`。从干净的发布源码树执行 `./tools/package-source.sh`，避免把 `docs/` 下未跟踪的草稿一起打包。更新交付文件摘要、[使用说明](README.md)、测试记录与变更说明。推送、合并、发布分别按实际授权和结果登记。
 
@@ -364,6 +379,9 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | --- | --- | --- | --- |
 | 2026-12-28 | 2.1 功能分支 | [`de203cb`](https://github.com/fttz8706/jingyutouping/commit/de203cb803408445a9de04c7e3f7ee1ac837f6d4) 已推送，[本地回归记录](docs/home-experience-verification.md)已入库 | 按 V 清单做硬件验收 |
 | 2026-12-29 | 交接盘点 | 核对远端分支、源码、既有测试结果及文件摘要。建立 H、V、N 三组清单，未改应用功能 | 依据用户下一项指令接手。尚无 N 项在开发 |
+| 2026-12-29 | 2.2 · N04 · Codex | 本地 `feature/2.2-daily-use`，代码 `662dd86`。11 个测试类共 70 项通过，覆盖计时、选集竞争、电视焦点、片尾倒数和 SMB 回环 | 待 Redmi 实测定时退出和续播。无设备可接 N05 |
+
+本轮使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[上述 11 个测试类](#执行顺序)。本地输出为 `build/n04/verified-tests.log`，该目录由 Git 忽略。本轮未重建 APK，未做全量回归或真机验收。
 
 后续追加记录可直接复制下面的格式，删掉不适用项。
 
