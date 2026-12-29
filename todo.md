@@ -15,7 +15,7 @@
 | 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
-| 后续增量 | **0/38 已完成**，15 项待开发、14 项待扩展、8 项待预研、1 项待真机 | N04 视频睡眠定时已实现，定向回归 70/70 通过。其余 37 项仍为候选 |
+| 后续增量 | **0/38 已完成**，14 项待开发、14 项待扩展、8 项待预研、2 项待真机 | N04 视频睡眠定时和 N05 按目录跳过片头片尾已有首版。2.2 定向回归 82/82 通过，见[交接日志](#交接日志) |
 | 发布 | 2.1 分支已推送，签名 APK、源码包、指南已在本地校验 | 未合并到 `main`，未将 2.1 安装包发布为 GitHub Release |
 
 1. 先看 [2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
@@ -26,13 +26,13 @@ git status --short --branch
 git fetch --no-tags origin
 git log -1 --oneline HEAD
 git merge-base --is-ancestor b54e4c3 HEAD
-git merge-base --is-ancestor de203cb803408445a9de04c7e3f7ee1ac837f6d4 origin/feature/2.1-home-experience
-git branch -r --no-merged origin/feature/2.1-home-experience
+git merge-base --is-ancestor origin/feature/2.1-home-experience HEAD
+git rev-list --left-right --count HEAD...origin/feature/2.2-daily-use
 ```
 
-3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。两个祖先检查均应返回 0。若远端有后续提交，先比较差异，保留本地工作。
-4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并按 N04 补验视频定时。无设备可接 N05，复用 N04 的切集和到期测试。N01–N03 先评估设备身份和进度归属。
-5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 尚未推送或发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
+3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。两个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时和 N05 跳过片尾与连播的交互。无设备可先评估 N01–N03 的设备身份和进度归属，或从 N06 已加载目录搜索入手。
+5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 分支已推送，尚未发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
 
@@ -120,13 +120,13 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 
 | 建议版本 | 候选范围 | 待开发 | 待扩展 | 待预研 | 待真机 | 已完成 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 2.2 | [日常使用](#日常使用) N01–N10 | 4 | 4 | 1 | 1 | 0/10 |
+| 2.2 | [日常使用](#日常使用) N01–N10 | 3 | 4 | 1 | 2 | 0/10 |
 | 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 2 | 0 | 0/8 |
 | 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 5 | 1 | 0 | 0 | 0/6 |
 | 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0 | 0/6 |
 | 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0 | 0/6 |
 | 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0 | 0/2 |
-| 合计 | 6 个候选版本 | 15 | 14 | 8 | 1 | **0/38** |
+| 合计 | 6 个候选版本 | 14 | 14 | 8 | 2 | **0/38** |
 
 - **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。预研做完只记录结论。
 - **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
@@ -139,7 +139,7 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | 涉及事项 | 第一步 | 容易漏掉的关系 |
 | --- | --- | --- |
 | N04 视频定时 | 用 [MovieSleepTest](app/src/test/kotlin/io/github/jqssun/airplay/MovieSleepTest.kt) 验证时钟和切集，用 [HomeTvTest](app/src/test/kotlin/io/github/jqssun/airplay/HomeTvTest.kt) 验证遥控器和到期退出 | [MoviePlayback](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieSleepTimer.kt) 持有跨集定时。`ViewingControls` 随单集重建。到期优先于手动、自动和手机选集 |
-| N05 跳过片头片尾 | 给短片、续播、手动拖回和倒计时冲突写时间轴用例 | 与 N04 共用片尾决策，保留本集播完停、取消连播和 A–B 循环语义 |
+| N05 跳过片头片尾 | 查看 [EpisodeTimeline](app/src/main/kotlin/io/github/jqssun/airplay/library/EpisodeTimeline.kt)、[电视设置](app/src/main/kotlin/io/github/jqssun/airplay/ui/SkipOptions.kt) 和[时间轴测试](app/src/test/kotlin/io/github/jqssun/airplay/EpisodeTimelineTest.kt) | 跳过片尾只清续播点，不新增已看标记。自然播完和跳尾共用连播判断，保留定时到期和本集播完停的优先级 |
 | N01、N02、N03 共享登录与续播 | 先列出同机换 IP、同名异机、换账号和替换文件四种预期，再改授权或记录格式 | 设备身份、读取权限、影片标识是三次独立判断。可先在已登录且已授权目录上做 N02，无需等待永久凭据功能 |
 | N33 直链恢复 | 从 `NetworkVideo.kt` 中 `NetworkPlayer` 的 `onPlayerError` 回调入手，先用本地应答模拟一次断流和过期链接 | 只在当前授权请求内恢复。与 N31、N32 的清单和直播支持分开交付 |
 
@@ -155,10 +155,12 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
   现有服务发现只填地址，IP 参与影片标识。增加旧地址失效后的候选匹配和确认更新。验收时分别模拟同一设备换地址、另一台同名设备、取消更新。不能仅凭名称发送密码或迁移进度。
 - [ ] **N04 视频睡眠定时** · `待真机` · P1\
   电视播放设置提供 15/30/45/60/90 分钟、重设和取消。暂停、重试和切集保留截止时间，退出播放清除。到期走现有播放器退出流程，保存有效进度并取消待播倒数，不关电视，不修改长期连播设置。
-  - 2026-12-29 · Codex · `feature/2.2-daily-use` · 本地 `662dd86`。见[回归命令](#执行顺序)和[交接日志](#交接日志)。
+  - 2026-12-29 · Codex · `feature/2.2-daily-use` · 已推送 `662dd86`。见[回归命令](#执行顺序)和[交接日志](#交接日志)。
   - 真机补验时，播放一部长片并在中段暂停到期，确认重开时可续播。再试切集、重设、手动退出后重开，以及在片尾倒数时到期，确认不再连播、已看标记保留。
-- [ ] **N05 按目录跳过片头片尾** · `待开发` · P1\
-  先支持手填片头和片尾秒数、单次取消和目录重置。验证短片、续播点、手动拖回、A–B 循环及本集播完停。每集只触发一次，不跳过整集，区分跳过片尾与自然播完。
+- [ ] **N05 按目录跳过片头片尾** · `待真机` · P1\
+  默认关闭。按主机 IP、目录和账号保存 0–999 秒的片头和片尾设置，最多 100 条。支持本集取消、目录重置和跳片头后 5 秒内撤销。续播、手动定位和 A–B 循环优先，扣除片头片尾后至少保留 10 秒内容。
+  - 2026-12-29 · Codex · `feature/2.2-daily-use` · 已推送 `3f3df36`。见[回归命令](#执行顺序)和[交接日志](#交接日志)。
+  - 真机补验时，保存片头和片尾秒数后重新登录，试短片、续播、手动拖回、本集取消和目录重置。用 2 倍速在 1 秒片尾前暂停再恢复，核对电视和手机的倒数文案。对比自然播完与跳过片尾的已看标记，确认 A–B 循环、本集播完停和定时到期优先。
 - [ ] **N06 电视端影片搜索** · `待开发` · P2\
   用电视输入法在已加载目录按片名、集号和拼音首字母过滤。清空后恢复原焦点。验证简繁中文、数字、同名、空结果和目录截断提示。手机不获取搜索接口或目录。
 - [ ] **N07 永久播放列表** · `待扩展` · P2\
@@ -296,10 +298,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 ./gradlew :app:assembleDebug
 ```
 
-N04 可先跑定时和遥控器用例。调试包与发行包签名可能不同，避免覆盖保存有用户数据的电视安装。
+N04、N05 可先跑定时、跳过片头片尾和遥控器用例。调试包与发行包签名可能不同，避免覆盖保存有用户数据的电视安装。
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests '*MovieSleepTest' --tests '*HomeTvTest'
+./gradlew :app:testDebugUnitTest --tests '*MovieSleepTest' --tests '*EpisodeTimelineTest' --tests '*HomeTvTest'
 ```
 
 完整回归先准备临时只读 SMB 共享和 DLNA 测试依赖。`tests/with-smb.py` 在本机回环随机端口启用样片共享，退出时清理。直接跑普通单元测试可能跳过依赖共享的用例，检查 XML 的 `skipped` 字段。
@@ -327,11 +329,11 @@ do
 done
 ```
 
-在已安装 `impacket` 的环境中，以下命令可复测 N04 和相关的媒体库、遥控器、音乐定时用例。共 11 个测试类，含临时 SMB 共享。
+在已安装 `impacket` 的环境中，以下命令可复测 N04、N05 和相关的媒体库、遥控器、音乐定时用例。共 12 个测试类，含临时 SMB 共享。
 
 ```bash
 python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun \
-  --tests '*MovieSleepTest' --tests '*HomeTvTest' --tests '*HomeFeaturesTest' \
+  --tests '*EpisodeTimelineTest' --tests '*MovieSleepTest' --tests '*HomeTvTest' --tests '*HomeFeaturesTest' \
   --tests '*MovieFeaturesTest' --tests '*LocalExperienceTest' --tests '*MusicSleepTest' \
   --tests '*LibraryTest' --tests '*LibraryMediaTest' --tests '*LibraryLoopbackTest' \
   --tests '*MovieRecoveryTest' --tests '*MovieSourceRecoveryTest'
@@ -379,9 +381,12 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | --- | --- | --- | --- |
 | 2026-12-28 | 2.1 功能分支 | [`de203cb`](https://github.com/fttz8706/jingyutouping/commit/de203cb803408445a9de04c7e3f7ee1ac837f6d4) 已推送，[本地回归记录](docs/home-experience-verification.md)已入库 | 按 V 清单做硬件验收 |
 | 2026-12-29 | 交接盘点 | 核对远端分支、源码、既有测试结果及文件摘要。建立 H、V、N 三组清单，未改应用功能 | 依据用户下一项指令接手。尚无 N 项在开发 |
-| 2026-12-29 | 2.2 · N04 · Codex | 本地 `feature/2.2-daily-use`，代码 `662dd86`。11 个测试类共 70 项通过，覆盖计时、选集竞争、电视焦点、片尾倒数和 SMB 回环 | 待 Redmi 实测定时退出和续播。无设备可接 N05 |
+| 2026-12-29 | 2.2 · N04 · Codex | `feature/2.2-daily-use` 已推送，代码 `662dd86`，交接 `467311c`。11 个测试类共 70 项通过，覆盖计时、选集竞争、电视焦点、片尾倒数和 SMB 回环 | 待 Redmi 实测定时退出和续播 |
+| 2026-12-29 | 2.2 · N05 · Codex | `feature/2.2-daily-use` 已推送，代码 `3f3df36`。12 个测试类共 82 项通过，含目录隔离、电视遥控器、片尾倒数和 SMB 回环。Chromium、WebKit 手机遥控回归通过 | 待 Redmi 实测跳过片头片尾，并用手机联机核对倒数和取消连播 |
 
-本轮使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[上述 11 个测试类](#执行顺序)。本地输出为 `build/n04/verified-tests.log`，该目录由 Git 忽略。本轮未重建 APK，未做全量回归或真机验收。
+N04 使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 11 个测试类（不含后加的 EpisodeTimelineTest）。本地输出为 `build/n04/verified-tests.log`。
+
+N05 沿用上述环境和临时共享。首轮定向编译时两处电视测试调用了旧版倒数页方法，补齐参数和文案断言后重新编译，复跑 82 项通过。浏览器测试用 `tests/remote.sh` 加载已有 Release 遥控服务和新的网页，跳过片尾状态由 Playwright 模拟。日志见 `build/n05/final.log` 和 `build/n05/remote-{chromium,webkit}.log`。这些构建目录由 Git 忽略。2.2 未重建 APK，未做全量回归或真机验收。
 
 后续追加记录可直接复制下面的格式，删掉不适用项。
 
