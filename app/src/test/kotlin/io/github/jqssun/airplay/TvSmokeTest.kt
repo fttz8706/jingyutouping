@@ -467,7 +467,9 @@ class TvSmokeTest {
                 controller.get().setContent {
                     AirPlayTheme {
                         TelevisionFrame {
-                            RecentBrowser(folder, catalog, store, "home", film.name, { opened = it }, {})
+                            RecentBrowser(folder, catalog, store, "home", film.name, { opened = it }, {},
+                                browse = { error("Unexpected SMB listing") },
+                                openFavorite = { _, _ -> fail("Unexpected folder change") })
                         }
                     }
                 }

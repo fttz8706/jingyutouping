@@ -80,22 +80,26 @@ internal fun LibraryContent(ip: String, browse: suspend (SmbLibrary, Folder) -> 
     }
 
     val session = library
+    val loginIp = remember(session) { ip }
     val folder = current
     val original = updating
     val catalog = listing
+    // A favorites refresh can invalidate the listing we came from, even when other shares still work.
+    var recentCatalog by remember(session, folder, catalog) { mutableStateOf(catalog) }
     val active = playback
     val playing = active?.current
     fun openMovie(item: Entry) {
         selection = item.name
         playback = MoviePlayback(item, SystemClock::elapsedRealtime)
     }
-    fun go(next: Folder, highlight: String? = null) {
+    fun go(next: Folder, highlight: String? = null, verified: Catalog? = null) {
         if (next != current) queue = MovieQueue()
+        else if (verified != null) queue = queue.reconcile(verified)
         queueOnly = false
         recentOnly = false
         playback = null
         selection = highlight
-        listing = null
+        listing = verified
         issue = null
         current = next
         refresh++
@@ -127,11 +131,21 @@ internal fun LibraryContent(ip: String, browse: suspend (SmbLibrary, Folder) -> 
         val parent = folder?.parent()
         if (parent == null) disconnect() else go(parent, folder.components.last())
     }
+    fun leaveRecent() {
+        recentOnly = false
+        val fresh = recentCatalog
+        if (fresh === catalog) return
+        listing = fresh
+        if (fresh == null) {
+            issue = "原目录已无法读取，请重试或重新登录"
+            queue = MovieQueue()
+        } else queue = queue.reconcile(fresh)
+    }
     BackHandler {
         when {
             playing != null -> active.change(playing, null)
             queueOnly -> queueOnly = false
-            recentOnly -> recentOnly = false
+            recentOnly -> leaveRecent()
             updating != null -> disconnect()
             session == null -> leave()
             catalog == null -> disconnect()
@@ -153,12 +167,12 @@ internal fun LibraryContent(ip: String, browse: suspend (SmbLibrary, Folder) -> 
     // A private address checked on one network can point at another computer after a network change.
     val updateIp = remember(original) { ip }
     val latestIp by rememberUpdatedState(ip)
-    LaunchedEffect(ip) {
-        if (original != null && updateIp != ip) disconnect()
+    LaunchedEffect(ip, recentOnly) {
+        if ((original != null && updateIp != ip) || (recentOnly && loginIp != ip)) disconnect()
     }
     val request = refresh
     LaunchedEffect(session, folder, request) {
-        if (session == null || folder == null) return@LaunchedEffect
+        if (session == null || folder == null || catalog != null) return@LaunchedEffect
         fun isCurrent() = library === session && current == folder && refresh == request &&
             updating == original && (original == null || latestIp == updateIp)
         if (!isCurrent()) return@LaunchedEffect
@@ -262,8 +276,41 @@ internal fun LibraryContent(ip: String, browse: suspend (SmbLibrary, Folder) -> 
                     }
                 }
             }
-            recentOnly -> RecentBrowser(folder, catalog, store, session.account, selection,
-                open = ::openMovie, close = { recentOnly = false })
+            recentOnly -> {
+                // Each browse can authenticate anew. Never reuse this login on another Mac.
+                fun checkLogin(target: Folder) {
+                    if (!recentOnly || library !== session || current != folder || target.host != folder.host)
+                        throw CancellationException()
+                    if (latestIp != loginIp || !context.hasLocalNetwork()) {
+                        disconnect()
+                        throw CancellationException()
+                    }
+                }
+                RecentBrowser(folder, recentCatalog, store, session.account, selection,
+                    open = { item ->
+                        recentCatalog?.let { fresh ->
+                            listing = fresh
+                            queue = queue.reconcile(fresh)
+                            openMovie(item)
+                        }
+                    }, close = ::leaveRecent,
+                    browse = { target ->
+                        checkLogin(target)
+                        var fresh: Catalog? = null
+                        try {
+                            browse(session, target).also { fresh = it }
+                        } finally {
+                            currentCoroutineContext().ensureActive()
+                            checkLogin(target)
+                            if (target == folder) recentCatalog = fresh
+                        }
+                    },
+                    openFavorite = { selected, fresh ->
+                        checkLogin(selected.folder)
+                        go(selected.folder, selected.row.entry.name, fresh)
+                        openMovie(selected.row.entry)
+                    })
+            }
             else -> key(queueOnly) {
                 LibraryBrowser(folder, catalog, store, session.account, selection, autoplay, folder in favorites,
                 queue, queueOnly,
