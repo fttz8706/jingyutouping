@@ -194,7 +194,11 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
                     queue = it
                     if (it.entries.isEmpty()) queueOnly = false
                 },
-                onShowQueue = { queueOnly = !queueOnly },
+                onShowQueue = {
+                    // A new queue view starts at its first item, even after watching a later episode.
+                    if (!queueOnly) selection = null
+                    queueOnly = !queueOnly
+                },
                 onOpen = { if (it.directory) go(folder.child(it.name)) else openMovie(it) },
                 onPin = {
                     if (folder in favorites) saveFavorites(favorites - folder)
@@ -342,6 +346,7 @@ internal fun LibraryBrowser(
     }
     val entries = if (queueOnly) queue.entries else catalog.items
     var searching by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
+    var playlists by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
     var directoryIndex by remember(catalog, selection, queueOnly) {
         mutableIntStateOf(entries.indexOfFirst { it.name == selection }.coerceAtLeast(0))
     }
@@ -349,7 +354,6 @@ internal fun LibraryBrowser(
     LaunchedEffect(notice) {
         if (notice != null) { delay(2200); notice = null }
     }
-    val scroll = rememberLazyListState(directoryIndex)
     @Composable
     fun rows(entries: List<Entry>, scroll: LazyListState, target: FocusRequester, index: Int) {
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,7 +366,7 @@ internal fun LibraryBrowser(
                 }
                 CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
                     Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
-                        .onFocusChanged { if (!searching && !queueOnly && it.isFocused) directoryIndex = i }
+                        .onFocusChanged { if (!searching && it.isFocused) directoryIndex = i }
                         .onPreviewKeyEvent { event ->
                             if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
@@ -406,8 +410,21 @@ internal fun LibraryBrowser(
         }
         return
     }
+    if (playlists) {
+        PlaylistPanel(folder, account, catalog, queue, close = { playlists = false }) { restored ->
+            playlists = false
+            arranging = false
+            directoryIndex = 0
+            onQueue(restored)
+            if (!queueOnly) onShowQueue()
+        }
+        return
+    }
     // A result may have a different position from its original row. Restore the directory cursor.
-    val index = remember(catalog, selection) { directoryIndex }
+    val index = remember(catalog, selection) {
+        directoryIndex.coerceAtMost(entries.lastIndex.coerceAtLeast(0))
+    }
+    val scroll = rememberLazyListState(index)
     LaunchedEffect(catalog, selection) { target.requestFocusUntilLanded() }
     Row(Modifier.fillMaxSize().onPreviewKeyEvent {
         if (queueOnly || it.key != Key.Search) false
@@ -427,6 +444,10 @@ internal fun LibraryBrowser(
             CastButton(if (queueOnly) "返回影片目录" else "播放队列  ·  ${queue.entries.size}",
                 Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
                 if (queue.entries.isEmpty()) notice = "先选中影片，按右键加入队列" else onShowQueue()
+            }
+            CastButton("我的片单", Icons.Rounded.Star, Modifier.fillMaxWidth()) {
+                notice = null
+                playlists = true
             }
             if (queueOnly && queue.entries.size > 1) CastButton(if (arranging) "完成排序" else "调整顺序",
                 Icons.Rounded.Tune, Modifier.fillMaxWidth()) { arranging = !arranging }

@@ -9,6 +9,13 @@ import java.security.MessageDigest
 
 internal data class ResumeRow(val entry: Entry, val id: String, val position: Long, val savedAt: Long)
 
+// Keep the original episode_skips keys stable for this exact host, path and login.
+internal fun folderIdentity(folder: Folder, account: String): String {
+    val input = listOf(folder.host, folder.label, account).joinToString("\u0000")
+    return MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        .joinToString("") { it.toInt().and(255).toString(16).padStart(2, '0') }
+}
+
 /** Only explicit preferences and bounded, opaque resume records. */
 internal class LibraryStore(context: Context) {
     private val settings = context.getSharedPreferences("library", Context.MODE_PRIVATE)
@@ -17,15 +24,8 @@ internal class LibraryStore(context: Context) {
     private val watched = context.getSharedPreferences("finished", Context.MODE_PRIVATE)
     private val skips = context.getSharedPreferences("episode_skips", Context.MODE_PRIVATE)
 
-    // A folder preference applies to all episodes, but only for this exact host, path and login.
-    private fun skipKey(folder: Folder, account: String): String {
-        val input = listOf(folder.host, folder.label, account).joinToString("\u0000")
-        return MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
-            .joinToString("") { it.toInt().and(255).toString(16).padStart(2, '0') }
-    }
-
     fun skipSettings(folder: Folder, account: String): SkipSettings {
-        val saved = skips.all[skipKey(folder, account)] as? String ?: return SkipSettings()
+        val saved = skips.all[folderIdentity(folder, account)] as? String ?: return SkipSettings()
         val fields = saved.split(':', limit = 4)
         if (fields.size != 3 || fields[0].toLongOrNull() == null) return SkipSettings()
         fun seconds(text: String) = text.toIntOrNull()?.takeIf { it in 0..SkipSettings.MAX_SECONDS }
@@ -35,7 +35,7 @@ internal class LibraryStore(context: Context) {
     }
 
     fun setSkipSettings(folder: Folder, account: String, value: SkipSettings) {
-        val key = skipKey(folder, account)
+        val key = folderIdentity(folder, account)
         skips.edit {
             if (!value.enabled) {
                 remove(key)

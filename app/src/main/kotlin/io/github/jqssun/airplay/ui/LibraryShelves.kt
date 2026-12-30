@@ -33,7 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun ShelfHeading(title: String, detail: String) {
+internal fun ShelfHeading(title: String, detail: String) {
     Text(title, color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
     Text(detail, color = Apricot, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(6.dp))
