@@ -42,7 +42,8 @@ internal fun ShelfHeading(title: String, detail: String) {
 
 @Composable
 internal fun SavedFolders(
-    folders: List<Folder>, save: (List<Folder>) -> Unit, close: () -> Unit, use: (Folder?) -> Unit
+    folders: List<Folder>, save: (List<Folder>) -> Unit, close: () -> Unit,
+    editAddress: (Folder) -> Unit, use: (Folder?) -> Unit
 ) {
     val context = LocalContext.current
     val store = remember { LibraryStore(context.applicationContext) }
@@ -118,6 +119,7 @@ internal fun SavedFolders(
                 }) { onAttempt ->
                     MacWake.tryWake(current, { store.favorites }, { context.hasLocalNetwork() }, onAttempt)
                 }
+                CastButton("更新 Mac 地址", Icons.Rounded.Lan, Modifier.fillMaxWidth()) { editAddress(current) }
                 if (current != folders.firstOrNull()) CastButton("设为默认目录", Icons.Rounded.Star, Modifier.fillMaxWidth()) {
                     save(listOf(current) + (folders - current))
                     selected = 0

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.jqssun.airplay.hasLocalNetwork
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.Apricot
 import io.github.jqssun.airplay.ui.theme.Mist
@@ -45,6 +46,13 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun LibraryScreen(ip: String, leave: () -> Unit) {
+    LibraryContent(ip, { session, folder ->
+        withContext(Dispatchers.IO) { session.browse(folder) }
+    }, leave)
+}
+
+@Composable
+internal fun LibraryContent(ip: String, browse: suspend (SmbLibrary, Folder) -> Catalog, leave: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val checks = LocalCheckHistory.current
@@ -53,6 +61,8 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     var autoplay by remember { mutableStateOf(store.autoplay) }
     var library by remember { mutableStateOf<SmbLibrary?>(null) }
     var current by remember { mutableStateOf(favorites.firstOrNull()) }
+    // The original favorite remains unchanged while the user checks and signs in at a new address.
+    var updating by remember { mutableStateOf<Folder?>(null) }
     var listing by remember { mutableStateOf<Catalog?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -71,6 +81,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
 
     val session = library
     val folder = current
+    val original = updating
     val catalog = listing
     val active = playback
     val playing = active?.current
@@ -90,6 +101,12 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         refresh++
     }
     fun disconnect() {
+        library?.close()
+        if (updating != null) {
+            favorites = store.favorites
+            current = updating?.takeIf { it in favorites } ?: favorites.firstOrNull()
+            updating = null
+        }
         playback = null
         speed = 1f
         library = null
@@ -98,6 +115,13 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
         recentOnly = false
         listing = null
         issue = null
+    }
+    fun editAddress(source: Folder?) {
+        disconnect()
+        if (source != null && source in favorites) {
+            current = source
+            updating = source
+        }
     }
     fun up() {
         val parent = folder?.parent()
@@ -108,6 +132,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
             playing != null -> active.change(playing, null)
             queueOnly -> queueOnly = false
             recentOnly -> recentOnly = false
+            updating != null -> disconnect()
             session == null -> leave()
             catalog == null -> disconnect()
             else -> up()
@@ -116,7 +141,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                library?.close()
+                disconnect()
                 leave()
             }
         }
@@ -125,22 +150,59 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     }
     DisposableEffect(session) { onDispose { session?.close() } }
 
-    LaunchedEffect(session, folder, refresh) {
+    // A private address checked on one network can point at another computer after a network change.
+    val updateIp = remember(original) { ip }
+    val latestIp by rememberUpdatedState(ip)
+    LaunchedEffect(ip) {
+        if (original != null && updateIp != ip) disconnect()
+    }
+    val request = refresh
+    LaunchedEffect(session, folder, request) {
         if (session == null || folder == null) return@LaunchedEffect
+        fun isCurrent() = library === session && current == folder && refresh == request &&
+            updating == original && (original == null || latestIp == updateIp)
+        if (!isCurrent()) return@LaunchedEffect
+        val conflict = "收藏已变更或新地址已收藏，请取消更新后重新选择"
         try {
-            val result = withContext(Dispatchers.IO) { session.browse(folder) }
+            if (original != null) {
+                val saved = store.favorites
+                if (original !in saved || folder in saved || original.components != folder.components) {
+                    issue = conflict
+                    return@LaunchedEffect
+                }
+                if (!context.hasLocalNetwork()) {
+                    issue = "请在系统设置中允许访问局域网"
+                    return@LaunchedEffect
+                }
+            }
+            val result = browse(session, folder)
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent()) return@LaunchedEffect
+            if (original != null) {
+                if (!context.hasLocalNetwork()) {
+                    issue = "请在系统设置中允许访问局域网"
+                    return@LaunchedEffect
+                }
+                if (!store.updateFavoriteAddress(original, folder)) {
+                    issue = conflict
+                    return@LaunchedEffect
+                }
+                favorites = store.favorites
+                updating = null
+            }
             queue = queue.reconcile(result)
             listing = result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!isCurrent()) return@LaunchedEffect
             val reason = connectionFailure(e)
             issue = reason.hint
             checks?.record(io.github.jqssun.airplay.service.Source.LIBRARY,
                 if (reason.action == LibraryAction.LOGIN) io.github.jqssun.airplay.service.LocalProblem.SMB_LOGIN
                 else io.github.jqssun.airplay.service.LocalProblem.SMB_READ)
         } catch (_: LinkageError) {
-            issue = "当前系统不支持此共享组件"
+            if (isCurrent()) issue = "当前系统不支持此共享组件"
         }
     }
     if (session != null && folder != null && catalog != null && playing != null) {
@@ -166,9 +228,14 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
     Bay()
     Box(Modifier.fillMaxSize().background(Color(0xde07152a)).padding(horizontal = 54.dp, vertical = 36.dp)) {
         when {
-            session == null || folder == null -> ShareForm(folder, favorites, ::saveFavorites) { location, login ->
-                go(location)
-                library = login
+            original != null && folder == original -> FavoriteAddressPicker(original, favorites, ::disconnect) {
+                current = it
+            }
+            session == null || folder == null -> key(original, folder) {
+                ShareForm(folder, favorites, ::saveFavorites, ::editAddress, original) { location, login ->
+                    go(location)
+                    library = login
+                }
             }
             catalog == null -> {
                 val focus = remember { FocusRequester() }
@@ -176,12 +243,22 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Text(if (issue == null) "正在读取共享目录" else "连接未完成", fontSize = 30.sp, color = Color.White)
-                    Note(issue ?: "${folder.host}    /    ${folder.label}")
+                    Text(issue ?: "${folder.host}    /    ${folder.label}", color = Mist, fontSize = 15.sp,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis)
                     if (issue == null) CircularProgressIndicator(Modifier.size(32.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CastButton(if (issue == null) "取消" else "编辑连接", Icons.Rounded.Tune,
-                            Modifier.focusRequester(focus), onClick = ::disconnect)
-                        if (issue != null) CastButton("重试", Icons.Rounded.Refresh) { go(folder) }
+                        val cancel = when {
+                            original != null -> "取消更新"
+                            issue == null -> "取消"
+                            else -> "编辑连接"
+                        }
+                        CastButton(cancel, Icons.Rounded.Tune, Modifier.focusRequester(focus), onClick = ::disconnect)
+                        if (issue != null && original == null) {
+                            CastButton("重试", Icons.Rounded.Refresh) { go(folder) }
+                            if (folder in favorites) CastButton("更新 Mac 地址", Icons.Rounded.Lan) { editAddress(folder) }
+                        } else if (issue != null && original != null) {
+                            CastButton("重新选择地址", Icons.Rounded.Lan) { editAddress(original) }
+                        }
                     }
                 }
             }
@@ -215,6 +292,7 @@ internal fun LibraryScreen(ip: String, leave: () -> Unit) {
 @Composable
 internal fun ShareForm(
     initial: Folder?, favorites: List<Folder>, save: (List<Folder>) -> Unit,
+    editAddress: (Folder?) -> Unit, original: Folder? = null,
     connect: (Folder, SmbLibrary) -> Unit
 ) {
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
@@ -229,7 +307,7 @@ internal fun ShareForm(
     val loginFocus = remember { FocusRequester() }
     val savedFocus = remember { FocusRequester() }
     var picker by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf(first) }
+    var target by remember { mutableStateOf(if (original == null) first else loginFocus) }
     val focus = LocalFocusManager.current
     if (scanning) {
         FindMac({ scanning = false; target = discoveryFocus }) { location ->
@@ -255,7 +333,7 @@ internal fun ShareForm(
         }, close = {
             target = if (favorites.isEmpty()) first else savedFocus
             picker = false
-        }) { choice ->
+        }, editAddress = editAddress) { choice ->
             host = choice?.host.orEmpty()
             path = choice?.label.orEmpty()
             account = ""
@@ -269,7 +347,9 @@ internal fun ShareForm(
     LaunchedEffect(Unit) { target.requestFocusUntilLanded() }
 
     fun submit() {
-        val location = try { Folder.parse(host, path) } catch (e: IllegalArgumentException) {
+        val location = try {
+            if (original != null) requireNotNull(initial) else Folder.parse(host, path)
+        } catch (e: IllegalArgumentException) {
             error = e.message
             return
         }
@@ -287,18 +367,26 @@ internal fun ShareForm(
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("镜屿投屏    /    SMB", color = Apricot, fontSize = 16.sp)
-            Text("家庭媒体库", fontSize = 38.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Note("在 Mac 的「系统设置 → 通用 → 共享」中开启文件共享，为专用账户提供只读权限。")
-            Note("输入同一家庭网络中 Mac 的 IP 和共享名称。播放时请让 Mac 保持唤醒。")
-            Note("账户和密码仅本次使用。收藏只存地址、目录和别名。")
-            CastButton("自动查找 Mac", Icons.Rounded.Lan, Modifier.focusRequester(discoveryFocus)) {
-                password = ""
-                scanning = true
-            }
-            if (favorites.isNotEmpty()) CastButton("收藏目录  ·  ${favorites.size}", Icons.Rounded.Star,
-                Modifier.focusRequester(savedFocus)) {
-                password = ""
-                picker = true
+            if (original != null) {
+                ShelfHeading("更新 Mac 地址", "原地址    ${original.host}")
+                Text("新地址    $host", color = Color.White, fontSize = 22.sp)
+                Text(path, color = Mist, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Note("请重新输入账户和密码。只有成功读取这个目录后，才会更新这条收藏。原地址的播放记录不会迁移。")
+                CastButton("取消更新", Icons.Rounded.Close) { editAddress(null) }
+            } else {
+                Text("家庭媒体库", fontSize = 38.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Note("在 Mac 的「系统设置 → 通用 → 共享」中开启文件共享，为专用账户提供只读权限。")
+                Note("输入同一家庭网络中 Mac 的 IP 和共享名称。播放时请让 Mac 保持唤醒。")
+                Note("账户和密码仅本次使用。收藏只存地址、目录和别名。")
+                CastButton("自动查找 Mac", Icons.Rounded.Lan, Modifier.focusRequester(discoveryFocus)) {
+                    password = ""
+                    scanning = true
+                }
+                if (favorites.isNotEmpty()) CastButton("收藏目录  ·  ${favorites.size}", Icons.Rounded.Star,
+                    Modifier.focusRequester(savedFocus)) {
+                    password = ""
+                    picker = true
+                }
             }
         }
         Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -314,16 +402,19 @@ internal fun ShareForm(
                     keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) },
                         onDone = { submit() }))
             }
-            field("Mac 地址，例如 192.168.1.20", host, Modifier.focusRequester(first)) {
-                if (host != it) password = ""
-                host = it
+            if (original == null) {
+                field("Mac 地址，例如 192.168.1.20", host, Modifier.focusRequester(first)) {
+                    if (host != it) password = ""
+                    host = it
+                }
+                field("共享名称，例如 家庭视频", path, Modifier.focusRequester(pathFocus)) { path = it }
             }
-            field("共享名称，例如 家庭视频", path, Modifier.focusRequester(pathFocus)) { path = it }
             field("Mac 账户名", account, Modifier.focusRequester(loginFocus)) { account = it }
             field("密码", password, secret = true) { password = it }
             Spacer(Modifier.height(3.dp))
-            CastButton("连接并浏览", Icons.Rounded.Lan, Modifier.fillMaxWidth(), onClick = ::submit)
-            Text(error ?: "按返回键退出", color = if (error == null) Mist else Apricot,
+            CastButton(if (original == null) "连接并浏览" else "连接并更新收藏",
+                Icons.Rounded.Lan, Modifier.fillMaxWidth(), onClick = ::submit)
+            Text(error ?: if (original == null) "按返回键退出" else "按返回键取消更新", color = if (error == null) Mist else Apricot,
                 fontSize = 14.sp, maxLines = 2)
         }
     }

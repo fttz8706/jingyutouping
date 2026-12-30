@@ -9,6 +9,7 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DataSpec
 import io.github.jqssun.airplay.discovery.discoveredShare
+import io.github.jqssun.airplay.discovery.shareAddresses
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.network.*
 import io.github.jqssun.airplay.renderer.FirstFrames
@@ -74,6 +75,14 @@ class LocalExperienceTest {
         store.clearHistory()
         assertEquals(0L, store.point(id))
         assertTrue(saved.all.isEmpty())
+    }
+
+    @Test fun discoveryKeepsEachPrivateAddressEvenWhenTheFirstIsTheOldOne() {
+        val addresses = listOf("192.168.0.5", "203.0.113.10", "192.168.0.7", "192.168.0.5", "::1")
+        val candidates = shareAddresses("客厅 Mac", addresses, 445)
+        assertEquals(listOf("192.168.0.5", "192.168.0.7"), candidates.map { it.host })
+        assertTrue(candidates.all { it.name == "客厅 Mac" })
+        assertTrue(shareAddresses("客厅 Mac", addresses, 139).isEmpty())
     }
 
     @Test fun discoveriesNeverChangeFavoritesAndAliasesNeverMoveCredentialsOrHistory() {

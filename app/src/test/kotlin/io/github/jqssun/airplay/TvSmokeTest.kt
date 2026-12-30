@@ -411,7 +411,7 @@ class TvSmokeTest {
                 controller.get().setContent {
                     AirPlayTheme {
                         TelevisionFrame {
-                            ShareForm(a, favorites.value, { favorites.value = it }) { _, _ ->
+                            ShareForm(a, favorites.value, { favorites.value = it }, { fail("Unexpected address change") }) { _, _ ->
                                 fail("Choosing an address must never connect automatically")
                             }
                         }

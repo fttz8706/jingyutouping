@@ -1,6 +1,7 @@
 // Jingyu Cast · GPL-3.0
 package io.github.jqssun.airplay.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,22 +21,37 @@ import io.github.jqssun.airplay.discovery.LocalShare
 import io.github.jqssun.airplay.discovery.discoverShares
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun FindMac(onClose: () -> Unit, choose: (LocalShare) -> Unit) {
-    val context = LocalContext.current.applicationContext
     val focus = remember { FocusRequester() }
+    BackHandler(onBack = onClose)
+    LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
+    ShareFinder(::discoverShares, choose) { retry ->
+        Text("查找 Mac", fontSize = 30.sp, color = Color.White)
+        Note("检查电脑名称和地址。只会填入选中的地址，请再次输入共享名称、账户和密码。")
+        CastButton("返回手动输入", Icons.Rounded.ChevronRight,
+            Modifier.fillMaxWidth().focusRequester(focus), onClick = onClose)
+        CastButton("重新查找", Icons.Rounded.Refresh, Modifier.fillMaxWidth(), onClick = retry)
+    }
+}
+
+@Composable
+internal fun ShareFinder(
+    discover: (Context) -> Flow<List<LocalShare>>, choose: (LocalShare) -> Unit,
+    controls: @Composable (retry: () -> Unit) -> Unit
+) {
+    val context = LocalContext.current.applicationContext
     var attempt by remember { mutableIntStateOf(0) }
     var results by remember { mutableStateOf(emptyList<LocalShare>()) }
     var status by remember { mutableStateOf("") }
-    BackHandler(onBack = onClose)
-    LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
-    LaunchedEffect(attempt) {
+    WhileToolOpen(context, attempt) {
         results = emptyList()
         status = "正在查找已开启文件共享的电脑…"
         try {
-            withTimeoutOrNull(15_000) { discoverShares(context).collect { results = it } }
+            withTimeoutOrNull(15_000) { discover(context).collect { results = it } }
             status = if (results.isEmpty()) "没有找到共享，可手动输入 IP 地址" else "查找完成"
         } catch (e: CancellationException) { throw e }
         catch (_: SecurityException) { status = "请在系统设置中允许访问局域网" }
@@ -43,11 +59,7 @@ internal fun FindMac(onClose: () -> Unit, choose: (LocalShare) -> Unit) {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         Column(Modifier.width(310.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
-            Text("查找 Mac", fontSize = 30.sp, color = Color.White)
-            Note("检查电脑名称和地址。只会填入选中的地址，请再次输入共享名称、账户和密码。")
-            CastButton("返回手动输入", Icons.Rounded.ChevronRight,
-                Modifier.fillMaxWidth().focusRequester(focus), onClick = onClose)
-            CastButton("重新查找", Icons.Rounded.Refresh, Modifier.fillMaxWidth()) { attempt++ }
+            controls { attempt++ }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Text(status, color = Apricot, fontSize = 17.sp)

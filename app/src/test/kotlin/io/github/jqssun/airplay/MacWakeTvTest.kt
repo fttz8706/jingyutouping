@@ -71,7 +71,8 @@ class MacWakeTvTest {
     }
 
     @Test fun favoriteKeepsUseAsDefaultAndWakeDefaultsToCancel() = launchTv({
-        SavedFolders(listOf(folder), { fail("Unexpected edit") }, { fail("Unexpected exit") }) { logins++ }
+        SavedFolders(listOf(folder), { fail("Unexpected edit") }, { fail("Unexpected exit") },
+            { fail("Unexpected address change") }) { logins++ }
     }) {
         key(folder.label)
         key("使用此目录", Key.DirectionDown)

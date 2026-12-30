@@ -2,6 +2,7 @@
 package io.github.jqssun.airplay.library
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -102,29 +103,51 @@ internal class LibraryStore(context: Context) {
                 runCatching { Folder.parse(row.substringBefore('/'), row.substringAfter('/')) }.getOrNull()
             }.distinct().take(MAX_FOLDERS).toList()
         }
-        set(value) {
+        set(value) = synchronized(favoritesLock) {
             val entries = value.distinct()
             require(entries.size <= MAX_FOLDERS)
             val removed = favorites - entries.toSet()
             settings.edit {
                 removed.forEach { remove(aliasKey(it)) }
-                remove("host")
-                remove("path")
-                if (entries.isEmpty()) remove("folders")
-                else putString("folders", entries.joinToString("\n") { "${it.host}/${it.label}" })
+                writeFolders(entries)
             }
         }
+
+    private fun SharedPreferences.Editor.writeFolders(entries: List<Folder>) {
+        remove("host")
+        remove("path")
+        if (entries.isEmpty()) remove("folders")
+        else putString("folders", entries.joinToString("\n") { "${it.host}/${it.label}" })
+    }
+
+    /** Call only after confirmation and a successful listing. Playback data stays tied to its host. */
+    fun updateFavoriteAddress(original: Folder, replacement: Folder): Boolean = synchronized(favoritesLock) {
+        val entries = favorites.toMutableList()
+        val index = entries.indexOf(original)
+        if (index < 0 || original.components != replacement.components || replacement in entries) return false
+        entries[index] = replacement
+        val title = alias(original)
+        settings.edit {
+            writeFolders(entries)
+            remove(aliasKey(original))
+            putString(aliasKey(replacement), title)
+        }
+        true
+    }
 
     // Display names belong to the exact saved location and never participate in login or history.
     private fun aliasKey(folder: Folder) = "alias/${folder.host}/${folder.label}"
     fun alias(folder: Folder) = settings.getString(aliasKey(folder), null)
-    fun rename(folder: Folder, label: String) {
+    fun rename(folder: Folder, label: String) = synchronized(favoritesLock) {
         val title = label.trim()
         require(folder in favorites && title.length <= 32 && title.none { it.isISOControl() })
         settings.edit { putString(aliasKey(folder), title.ifBlank { null }) }
     }
 
-    companion object { const val MAX_FOLDERS = 8 }
+    companion object {
+        const val MAX_FOLDERS = 8
+        private val favoritesLock = Any()
+    }
 
     var autoplay: Boolean
         get() = settings.getBoolean("autoplay", false)
