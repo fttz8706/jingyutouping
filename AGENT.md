@@ -28,6 +28,7 @@
 | 媒体库播放 | `ui/LibraryMovie.kt` 管单集播放，`ui/MovieSleepTimer.kt` 管跨集定时，`library/MovieRemote.kt` 管手机遥控。 |
 | 书签与精确跳转 | `ui/MovieBookmarks.kt` 和 `ui/MovieTimeOption.kt` 共用 `ui/MovieControls.kt` 的 `seekToMoviePosition`。时间校验见 `library/MovieTime.kt`。书签由 `library/BookmarkStore.kt` 按 `Entry.identity` 独立存储。 |
 | 投屏性能趋势 | `AirPlayService` 复用会话采样，`service/PerformanceTrend.kt` 保留最近 60 秒，`CastDiagnostics` 在结束时保存快照。`ui/PerformanceTrend.kt` 供实时和历史报告共用。曲线仅存内存，扫码仍用 `LocalChecks.kt` 的摘要。 |
+| 网络与播放恢复 | `discovery/LinkRecovery.kt` 只把默认网络是否可用、是否变更传给诊断。`service/NetworkQuality.kt` 分别计时网络中断和直投再缓冲。`AirPlayVideoPlayer` 标识暂停、拖动与跳转。不要根据缓冲推断断网，测速仍由用户发起。 |
 | 扫码工具与诊断 | [手机网页](app/src/main/assets) 由电视上的 NanoHTTPD 提供。工具选择看 `discovery/QuickGate.kt`，相册和单部短片看 `photo/`、`clip/`，投屏报告看 `service/CastDiagnostics.kt`。改接口时同步核对 HTML。 |
 | 视频直链与 DLNA 试用 | 两者共用 `ui/NetworkVideo.kt` 和 `network/NetworkSession.kt`，独立于 AirPlay 直投。取流限制看 `network/VideoSource.kt`，DLNA 发现、控制与事件看 `network/Renderer*.kt`。 |
 
