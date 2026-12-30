@@ -18,6 +18,7 @@
 | AirPlay 接收 | `AirPlayService` 管启停和原生回调，`bridge/NativeBridge.kt` 对接 JNI，`discovery/NsdServiceManager.kt` 发布服务，`service/CastControl.kt` 管会话。服务已运行时，仍需检查局域网权限、IP 和广播状态。 |
 | 镜像、直投与音乐 | 镜像解码和显示看 `renderer/VideoRenderer.kt`、`renderer/VideoPipeline.kt`，AirPlay 视频直投看 `renderer/AirPlayVideoPlayer.kt`，音乐遥控和定时看 `audio/`。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
+| 电视片单 | `ui/PlaylistPanel.kt` 管保存、编辑和载入，`library/PlaylistStore.kt` 按主机 IP、目录和账号隔离片单。只用已授权目录的 `Entry.identity` 恢复顺序。载入时跳过失效项，保留原片单。 |
 | 媒体库播放 | `ui/LibraryMovie.kt` 管单集播放，`ui/MovieSleepTimer.kt` 管跨集定时，`library/MovieRemote.kt` 管手机遥控。 |
 | 扫码工具与诊断 | [手机网页](app/src/main/assets) 由电视上的 NanoHTTPD 提供。工具选择看 `discovery/QuickGate.kt`，相册和单部短片看 `photo/`、`clip/`，投屏报告看 `service/CastDiagnostics.kt`。改接口时同步核对 HTML。 |
 | 视频直链与 DLNA 试用 | 两者共用 `ui/NetworkVideo.kt` 和 `network/NetworkSession.kt`，独立于 AirPlay 直投。取流限制看 `network/VideoSource.kt`，DLNA 发现、控制与事件看 `network/Renderer*.kt`。 |
