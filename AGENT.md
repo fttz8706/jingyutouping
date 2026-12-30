@@ -5,7 +5,7 @@
 ## 接手先看
 
 1. 运行 `git status --short --branch`，保留已有改动。2.3 在 `feature/2.3-cast-experience` 开发，基于 `feature/2.2-daily-use` 的 `2d3ad9c`。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
-2. 从 [README](README.md#22-开发中) 了解开发版与 2.1 的用户操作。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
+2. 从 [README](README.md) 区分 2.3 开发功能和 2.2 试用包。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
 3. [2.1 验证记录](docs/home-experience-verification.md) 包含自动化结果。Redmi 电视、iPhone 和 Mac 的家庭网络联机验收仍待完成，尤其是 DLNA 兼容性。
 
 ## 从哪里读代码
@@ -27,6 +27,7 @@
 | 电视片单 | `ui/PlaylistPanel.kt` 管保存、编辑和载入，`library/PlaylistStore.kt` 按主机 IP、目录和账号隔离片单。只用已授权目录的 `Entry.identity` 恢复顺序。载入时跳过失效项，保留原片单。 |
 | 媒体库播放 | `ui/LibraryMovie.kt` 管单集播放，`ui/MovieSleepTimer.kt` 管跨集定时，`library/MovieRemote.kt` 管手机遥控。 |
 | 书签与精确跳转 | `ui/MovieBookmarks.kt` 和 `ui/MovieTimeOption.kt` 共用 `ui/MovieControls.kt` 的 `seekToMoviePosition`。时间校验见 `library/MovieTime.kt`。书签由 `library/BookmarkStore.kt` 按 `Entry.identity` 独立存储。 |
+| 投屏性能趋势 | `AirPlayService` 复用会话采样，`service/PerformanceTrend.kt` 保留最近 60 秒，`CastDiagnostics` 在结束时保存快照。`ui/PerformanceTrend.kt` 供实时和历史报告共用。曲线仅存内存，扫码仍用 `LocalChecks.kt` 的摘要。 |
 | 扫码工具与诊断 | [手机网页](app/src/main/assets) 由电视上的 NanoHTTPD 提供。工具选择看 `discovery/QuickGate.kt`，相册和单部短片看 `photo/`、`clip/`，投屏报告看 `service/CastDiagnostics.kt`。改接口时同步核对 HTML。 |
 | 视频直链与 DLNA 试用 | 两者共用 `ui/NetworkVideo.kt` 和 `network/NetworkSession.kt`，独立于 AirPlay 直投。取流限制看 `network/VideoSource.kt`，DLNA 发现、控制与事件看 `network/Renderer*.kt`。 |
 
