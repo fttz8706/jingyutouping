@@ -28,26 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.media3.common.Player
 import io.github.jqssun.airplay.library.*
-import io.github.jqssun.airplay.renderer.MAX_MEDIA_MS
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-// A bookmark is an exact time. A pending seek, unknown duration or EOF must not turn into a mark at zero.
-private fun Player.acceptsBookmark(ms: Long) = playbackState == Player.STATE_READY &&
-    isCurrentMediaItemSeekable && isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) &&
-    ms in 0L..MAX_MEDIA_MS && ms < duration
-
-internal fun Player.bookmarkPosition() = currentPosition.takeIf { acceptsBookmark(it) }
-
-internal fun Player.seekToBookmark(positionMs: Long): Boolean {
-    if (!acceptsBookmark(positionMs)) return false
-    seekTo(positionMs)
-    return true
-}
 
 private fun MovieBookmark.time() = clockTime(positionMs) + "." + (positionMs % 1000).toString().padStart(3, '0')
 

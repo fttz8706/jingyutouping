@@ -3,9 +3,10 @@ package io.github.jqssun.airplay
 
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import io.github.jqssun.airplay.library.MovieTime
 import io.github.jqssun.airplay.renderer.MAX_MEDIA_MS
 import io.github.jqssun.airplay.ui.bookmarkPosition
-import io.github.jqssun.airplay.ui.seekToBookmark
+import io.github.jqssun.airplay.ui.seekToMoviePosition
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,9 +43,17 @@ class BookmarkPlaybackTest {
         val p = player()
         assertEquals(12_345L, p.bookmarkPosition())
         assertTrue(seeks.isEmpty())
-        assertTrue(p.seekToBookmark(42_678L))
-        assertTrue(p.seekToBookmark(0L))
+        assertTrue(p.seekToMoviePosition(42_678L))
+        assertTrue(p.seekToMoviePosition(0L))
         assertEquals(listOf(42_678L, 0L), seeks)
+    }
+
+    @Test fun enteredTimeIsCheckedAgainstTheLiveDurationAtConfirmation() {
+        val preview = requireNotNull(MovieTime("1", "02", "03").targetMs(4_000_000L))
+        assertFalse(player(duration = preview).seekToMoviePosition(preview))
+        assertTrue(seeks.isEmpty())
+        assertTrue(player(duration = preview + 1L).seekToMoviePosition(preview))
+        assertEquals(listOf(3_723_000L), seeks)
     }
 
     @Test fun unavailablePlaybackRejectsBothCaptureAndSeek() {
@@ -52,7 +61,7 @@ class BookmarkPlaybackTest {
             player(state = Player.STATE_ENDED), player(seekable = false), player(allowed = false),
             player(duration = C.TIME_UNSET), player(duration = 0))) {
             assertNull(p.bookmarkPosition())
-            assertFalse(p.seekToBookmark(500L))
+            assertFalse(p.seekToMoviePosition(500L))
         }
         assertTrue(seeks.isEmpty())
     }
@@ -61,7 +70,7 @@ class BookmarkPlaybackTest {
         for (point in listOf(-1L, 60_000L, 60_001L, MAX_MEDIA_MS + 1)) {
             val duration = if (point > MAX_MEDIA_MS) Long.MAX_VALUE else 60_000L
             assertNull(player(point, duration).bookmarkPosition())
-            assertFalse(player(duration = duration).seekToBookmark(point))
+            assertFalse(player(duration = duration).seekToMoviePosition(point))
         }
         assertTrue(seeks.isEmpty())
     }

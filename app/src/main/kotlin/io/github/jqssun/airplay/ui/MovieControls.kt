@@ -25,9 +25,24 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import io.github.jqssun.airplay.library.MovieRemote
 import io.github.jqssun.airplay.library.MovieStats
+import io.github.jqssun.airplay.renderer.MAX_MEDIA_MS
 import io.github.jqssun.airplay.ui.theme.Apricot
 import kotlinx.coroutines.*
 import java.util.Locale
+
+// Check the live player again when the user confirms a time or picks a saved bookmark.
+// Never clamp an invalid target to a different position or change playWhenReady.
+private fun Player.acceptsMoviePosition(ms: Long) = playbackState == Player.STATE_READY &&
+    isCurrentMediaItemSeekable && isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) &&
+    ms in 0L..MAX_MEDIA_MS && ms < duration
+
+internal fun Player.bookmarkPosition() = currentPosition.takeIf { acceptsMoviePosition(it) }
+
+internal fun Player.seekToMoviePosition(positionMs: Long): Boolean {
+    if (!acceptsMoviePosition(positionMs)) return false
+    seekTo(positionMs)
+    return true
+}
 
 internal class RemoteLink {
     var enabled by mutableStateOf(false)

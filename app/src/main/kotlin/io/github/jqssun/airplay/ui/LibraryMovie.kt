@@ -502,13 +502,13 @@ internal fun LibraryMovie(
         visible = true
         menu = false
     }
-    fun bookmarkPlayer(): Player? = player?.takeIf {
+    fun menuPlayer(): Player? = player?.takeIf {
         menu && failure == null && timeline.end == null && sleep.alarm?.remainingMs() != 0L
     }
-    fun jumpToBookmark(ms: Long): Boolean {
-        val p = bookmarkPlayer() ?: return false
+    fun jumpToPosition(ms: Long): Boolean {
+        val p = menuPlayer() ?: return false
         // The usual seek listener updates subtitles, skip detection and the A–B range.
-        if (!p.seekToBookmark(ms)) return false
+        if (!p.seekToMoviePosition(ms)) return false
         undoIntro = false
         if (!remote.connected) remote.disable()
         closeMenu()
@@ -588,7 +588,8 @@ internal fun LibraryMovie(
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
                 extras = {
-                    MovieBookmarkOption(id, { bookmarkPlayer()?.bookmarkPosition() }, ::jumpToBookmark)
+                    MovieBookmarkOption(id, { menuPlayer()?.bookmarkPosition() }, ::jumpToPosition)
+                    MovieTimeOption(current, duration, viewing.range, ::jumpToPosition)
                     ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->
                         store.setSkipSettings(folder, library.account, settings)
                         skip = settings
