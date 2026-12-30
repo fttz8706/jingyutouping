@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -473,14 +474,21 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 while (session === casting.value) {
                     val now = SystemClock.elapsedRealtime()
                     if (now >= nextReading) {
-                        diagnostics.resources(session, readTvResources(applicationContext))
-                        nextReading = now + 10_000
+                        val reading = readTvResources(applicationContext)
+                        if (session !== casting.value) return@collectLatest
+                        diagnostics.resources(session, reading)
+                        nextReading = now + RESOURCE_INTERVAL_MS
                     }
-                    if (session.mode == CastMode.MUSIC) {
-                        val audio = audioRenderer.audioDebug()
-                        diagnostics.sample(session, null, audio?.underruns, audio?.decodeErrors)
+                    when (session.mode) {
+                        CastMode.MUSIC -> {
+                            val audio = audioRenderer.audioDebug()
+                            diagnostics.sample(session, null, audio?.underruns, audio?.decodeErrors,
+                                audioBufferMs = audio?.backlogMs)
+                        }
+                        CastMode.VIDEO -> diagnostics.tickVideo(session)
+                        CastMode.MIRROR -> Unit // monitorMirror owns the faster loop.
                     }
-                    delay(if (session.mode == CastMode.MUSIC) 2000L else 10_000L)
+                    delay(if (session.mode == CastMode.MIRROR) RESOURCE_INTERVAL_MS else TREND_INTERVAL_MS)
                 }
             }
         }
@@ -649,13 +657,14 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             health.sample(MirrorHealth.Sample(SystemClock.elapsedRealtime(), v.frameCount,
                 v.droppedFrames, v.codecErrors, audio?.underruns ?: 0, v.caughtUp))
             if (session !== casting.value || connection != connectionGeneration.get()) return
-            diagnostics.sample(session, mirrorCounts(), audio?.underruns, audio?.decodeErrors)
+            diagnostics.sample(session, mirrorCounts(), audio?.underruns, audio?.decodeErrors,
+                audioBufferMs = audio?.backlogMs, pictureBufferMs = v.cushionMs, renderer = number)
             mirrorQuality.suggest(connection, health.step)
             val reason = health.reason ?: if (v.codecErrors > 0 && v.outputFrames == 0L)
                 "未能解码镜像画面" else null
             mirrorReport = MirrorReport(mirrorQuality.current, mirrorQuality.proposed, reason,
                 _videoResolution.value, v.recentFps(), v.droppedFrames, v.caughtUp, v.cushionMs, audio?.backlogMs)
-            delay(2000)
+            delay(TREND_INTERVAL_MS)
         }
     }
 
@@ -1063,9 +1072,23 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         log(message)
     }
 
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) diagnostics.lowMemory()
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        diagnostics.lowMemory()
+    }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onDestroy() {
         stopServer()
+        diagnostics.clear()
         // This handler belongs only to this service. nativeStop can enqueue idle and UI work
         // during teardown, including a pending request to bring the Activity to the front.
         _mainHandler.removeCallbacksAndMessages(null)

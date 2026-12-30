@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.jqssun.airplay.service.TREND_INTERVAL_MS
 import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.service.CastSession
 import io.github.jqssun.airplay.service.CastReport
@@ -121,16 +122,24 @@ internal fun CastActions(
 ) {
     var inspecting by remember(session) { mutableStateOf(false) }
     if (inspecting && liveReport != null) {
-        DevicePanel("实时投屏报告", { inspecting = false }) { first ->
-            var report by remember(session) { mutableStateOf(liveReport()) }
-            WhileVisible(session) {
-                while (true) {
-                    delay(2000)
-                    report = liveReport()
-                }
+        var trends by remember(session) { mutableStateOf(false) }
+        var report by remember(session) { mutableStateOf(liveReport()) }
+        val readReport by rememberUpdatedState(liveReport)
+        WhileVisible(session) {
+            while (true) {
+                delay(TREND_INTERVAL_MS)
+                report = readReport()
             }
-            report?.let { ReportDetails(it) } ?: Note("当前没有可用的投屏统计。")
-            CastButton("返回本次投屏", Icons.Rounded.ChevronRight, first) { inspecting = false }
+        }
+        if (trends) {
+            PerformanceTrendDialog(report) { trends = false }
+        } else DevicePanel("实时投屏报告", { inspecting = false }) { first ->
+            report?.let { ReportDetailsPane(it, Modifier.fillMaxWidth().heightIn(max = 326.dp)) }
+                ?: Note("当前没有可用的投屏统计。")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CastButton("返回本次投屏", Icons.Rounded.ChevronRight, first.weight(1f)) { inspecting = false }
+                if (report != null) CastButton("性能趋势", Icons.Rounded.Speed, Modifier.weight(1f)) { trends = true }
+            }
         }
         return
     }

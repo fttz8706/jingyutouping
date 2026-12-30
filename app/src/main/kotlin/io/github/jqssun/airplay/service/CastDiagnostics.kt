@@ -44,7 +44,8 @@ internal data class CastReport(
     val audioSampled: Boolean = false, val bufferMs: Long = 0, val retries: Int = 0,
     val stalls: Int = 0, val resumed: Int = 0, val losses: Int = 0, val restored: Int = 0,
     val peakHeap: Long? = null, val minAvailable: Long? = null,
-    val memoryWarning: Boolean = false, val heatWarning: Boolean = false
+    val memoryWarning: Boolean = false, val heatWarning: Boolean = false,
+    val trend: PerformanceTrend = PerformanceTrend()
 ) {
     // Only make a statement about stages for which this stream actually has a clock.
     private val waitingForDecode get() = mode == CastMode.MIRROR && durationMs >= 2000 &&
@@ -96,15 +97,20 @@ internal data class CastReport(
 internal class CastDiagnostics(private val now: () -> Long, private val wall: () -> Long) {
     private class Running(val owner: CastSession, val connection: Long, var data: CastReport) {
         var bufferingSince: Long? = null
+        var paused: Boolean? = null
+        var window: TrendWindow? = TrendWindow()
         var waitingForPlayback = false
         var audio: Pair<Int, Int>? = null
         var requestedEnd: CastEnd? = null
         var offline = false
 
-        fun snapshot(time: Long) = data.copy(
-            durationMs = (time - owner.startedMs).coerceAtLeast(0),
-            bufferMs = data.bufferMs + (bufferingSince?.let { (time - it).coerceAtLeast(0) } ?: 0)
-        )
+        fun elapsed(time: Long) = (time - owner.startedMs).coerceAtLeast(0)
+        fun buffered(time: Long) = data.bufferMs + (bufferingSince?.let { (time - it).coerceAtLeast(0) } ?: 0)
+        fun snapshot(time: Long): CastReport {
+            val duration = elapsed(time)
+            return data.copy(durationMs = duration, bufferMs = buffered(time),
+                trend = window?.snapshot(duration) ?: PerformanceTrend())
+        }
     }
 
     private var active: Running? = null
@@ -164,8 +170,10 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
         }
     }
 
-    @Synchronized fun sample(session: CastSession, counts: MirrorCounts?, underruns: Int?, errors: Int?) {
+    @Synchronized fun sample(session: CastSession, counts: MirrorCounts?, underruns: Int?, errors: Int?,
+                             audioBufferMs: Int? = null, pictureBufferMs: Int? = null, renderer: Long = 0L) {
         val run = matching(session) ?: return
+        run.window?.sample(run.elapsed(now()), session, counts, renderer, audioBufferMs, pictureBufferMs)
         if (counts != null) run.data = run.data.copy(mirror = counts)
         if (underruns == null || errors == null || underruns < 0 || errors < 0) return
         val previous = run.audio
@@ -182,6 +190,22 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
         run.data = d.copy(peakHeap = maxOf(d.peakHeap ?: 0, reading.heapMiB),
             minAvailable = reading.availableMiB?.let { minOf(d.minAvailable ?: it, it) } ?: d.minAvailable,
             memoryWarning = d.memoryWarning || reading.lowMemory, heatWarning = d.heatWarning || reading.hot)
+        if (reading.lowMemory) {
+            lowMemory()
+            return
+        }
+        val window = run.window ?: TrendWindow().also { run.window = it }
+        window.resource(run.elapsed(now()), reading)
+    }
+
+    @Synchronized fun lowMemory() {
+        active?.let {
+            it.window = null
+            if (!it.data.memoryWarning) it.data = it.data.copy(memoryWarning = true)
+        }
+        if (history.any { it.trend.points.isNotEmpty() || it.trend.resources.isNotEmpty() }) {
+            history = history.map { it.copy(trend = PerformanceTrend()) }
+        }
     }
 
     @Synchronized fun retry(session: CastSession, cause: Failure) {
@@ -193,15 +217,23 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
 
     @Synchronized fun video(session: CastSession, waiting: Boolean, playing: Boolean) {
         val run = matching(session) ?: return
+        run.paused = !waiting && !playing
         if (waiting && run.bufferingSince == null) run.bufferingSince = now()
         if (!waiting && run.bufferingSince != null) {
-            run.data = run.snapshot(now())
+            run.data = run.data.copy(bufferMs = run.buffered(now()))
             run.bufferingSince = null
         }
         if (playing && run.waitingForPlayback) {
             run.waitingForPlayback = false
             run.data = run.data.copy(resumed = run.data.resumed + 1)
         }
+    }
+
+    @Synchronized fun tickVideo(session: CastSession) {
+        val run = matching(session) ?: return
+        if (session.mode != CastMode.VIDEO) return
+        val time = now()
+        run.window?.video(run.elapsed(time), run.buffered(time), run.paused)
     }
 
     @Synchronized fun current(session: CastSession): CastReport? = matching(session)?.snapshot(now())

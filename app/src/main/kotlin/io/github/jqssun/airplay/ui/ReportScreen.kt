@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -67,6 +68,31 @@ internal fun ReportDetails(report: CastReport) = with(report) {
 }
 
 @Composable
+internal fun ReportDetailsPane(report: CastReport, modifier: Modifier) {
+    val scroll = key(report.id) { rememberScrollState() }
+    var reading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val shape = RoundedCornerShape(18.dp)
+    Box(modifier.background(Color(0x211c5287), shape)
+        .border(1.dp, if (reading) Apricot else Color.Transparent, shape)
+        .onFocusChanged { reading = it.isFocused }
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val step = when (event.key) {
+                Key.DirectionDown -> 1
+                Key.DirectionUp -> -1
+                else -> return@onPreviewKeyEvent false
+            }
+            val target = (scroll.value + step * scroll.viewportSize / 2).coerceIn(0, scroll.maxValue)
+            if (target == scroll.value) return@onPreviewKeyEvent false
+            scope.launch { scroll.animateScrollTo(target) }
+            true
+        }
+        .focusable(enabled = scroll.maxValue > 0)
+        .padding(16.dp).verticalScroll(scroll)) { ReportDetails(report) }
+}
+
+@Composable
 private fun ResourceBar() {
     val app = LocalContext.current.applicationContext
     var reading by remember { mutableStateOf<TvResources?>(null) }
@@ -95,11 +121,17 @@ internal fun ReportScreen(
 ) {
     var export by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Long?>(null) }
+    var trendId by remember { mutableStateOf<Long?>(null) }
+    if (trendId != null) {
+        PerformanceTrendDialog(reports.firstOrNull { it.id == trendId }) { trendId = null }
+        return
+    }
     if (export != null) {
         ShareReport(ip.orEmpty(), requireNotNull(export)) { export = null }
         return
     }
     val first = remember { FocusRequester() }
+    val trendButton = remember { FocusRequester() }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) {
         if (notice != null) { delay(5_000); notice = null }
@@ -135,6 +167,7 @@ internal fun ReportScreen(
                     CastButton("$stamp     ${item.mode.label}",
                         if (report.id == item.id) Icons.Rounded.CheckCircle else Icons.Rounded.ChevronRight,
                         Modifier.fillMaxWidth().then(if (item.id == report.id) Modifier.focusRequester(first) else Modifier)
+                            .focusProperties { right = trendButton }
                             .onFocusChanged { if (it.isFocused) selected = item.id }) {
                         selected = item.id
                         if (ip != null) export = item.summary()
@@ -142,31 +175,13 @@ internal fun ReportScreen(
                 }
                 CastButton("清空报告", Icons.Rounded.Close) { confirming = true }
             }
-            val scroll = key(report.id) { rememberScrollState() }
-            var reading by remember { mutableStateOf(false) }
-            val scope = rememberCoroutineScope()
-            val shape = RoundedCornerShape(18.dp)
-            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0x211c5287), shape)
-                .border(1.dp, if (reading) Apricot else Color.Transparent, shape)
-                .onFocusChanged { reading = it.isFocused }
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val step = when (event.key) {
-                        Key.DirectionDown -> 1
-                        Key.DirectionUp -> -1
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    val target = (scroll.value + step * scroll.viewportSize / 2).coerceIn(0, scroll.maxValue)
-                    if (target == scroll.value) return@onPreviewKeyEvent false
-                    scope.launch { scroll.animateScrollTo(target) }
-                    true
-                }
-                .focusable(enabled = scroll.maxValue > 0)
-                .padding(16.dp).verticalScroll(scroll)) { ReportDetails(report) }
+            ReportDetailsPane(report, Modifier.weight(1f).fillMaxHeight())
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(notice ?: "报告不含片名、设备名称、网络地址或验证码。", Modifier.weight(1f),
                 color = if (notice == null) Mist else Apricot, fontSize = 13.sp)
+            if (report != null) CastButton("性能趋势", Icons.Rounded.Speed,
+                Modifier.focusRequester(trendButton).focusProperties { left = first }) { trendId = report.id }
             if (report?.mode == CastMode.MIRROR && onTrial != null) {
                 CastButton(if (trial) "取消兼容试用" else "下次试兼容模式", Icons.Rounded.Speed) {
                     notice = when {
