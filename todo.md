@@ -1,6 +1,6 @@
 # 镜屿投屏开发交接与待办
 
-**更新于 2026-12-30 · 2.2 日常使用开发中 · 基线 2.1.0-alpha1 · Android TV 接收端**
+**更新于 2026-12-30 · 2.2 日常使用 · 本地试用包 2.2.0-alpha2 · Android TV 接收端**
 
 [接手顺序](#接手顺序) · [已开发功能](#已开发功能) · [验收与阻塞](#验收与阻塞) · [后续开发清单](#后续开发清单) · [代码入口](#代码入口) · [构建与回归](#构建与回归) · [更新交接记录](#更新交接记录)
 
@@ -16,7 +16,7 @@
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
 | 后续增量 | **0/38 已完成**，11 项待开发、10 项待扩展、7 项待预研、10 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。见[交接日志](#交接日志) |
-| 发布 | 2.1 分支已推送，签名 APK、源码包、指南已在本地校验 | 未合并到 `main`，未将 2.1 安装包发布为 GitHub Release |
+| 发布 | [2.2 预览 2](docs/daily-use-verification.md) 的 APK 和源码包已在本地校验 | 未合并到 `main`，未发布 GitHub Release，实际覆盖升级待真机验证 |
 
 1. 先看 [2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
 2. 核对工作树和远端，再决定开发起点。以下命令只检查分支和更新远端引用，不切换分支。
@@ -31,7 +31,7 @@ git rev-list --left-right --count HEAD...origin/feature/2.2-daily-use
 ```
 
 3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。两个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
-4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，下一步优先构建包含全部改动的试用包并做真机验收。后续开发从 2.3 的 N11 镜像自动音画校准预研接手。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。后续开发从 2.3 的 N11 镜像自动音画校准预研接手。
 5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 分支已推送，尚未发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
@@ -305,9 +305,9 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 
 ### 环境与版本
 
-| 项目 | 2.1 基线 |
+| 项目 | 2.2 预览 2 |
 | --- | --- |
-| 应用 | `home.jingyu.cast.preview`，`versionCode = 14`，`versionName = "2.1.0-alpha1"`。稳定版 `home.jingyu.cast` 使用独立数据目录 |
+| 应用 | `home.jingyu.cast.preview`，`versionCode = 16`，`versionName = "2.2.0-alpha2"`。稳定版 `home.jingyu.cast` 使用独立数据目录 |
 | 工具链 | JDK 17、Android SDK Platform 37.0、Build Tools 36.0.0、Gradle Wrapper 9.8.1。设置 `JAVA_HOME` 和 `ANDROID_HOME` |
 | 平台 | 最低 API 24，编译和目标 API 37。`arm64-v8a`、`armeabi-v7a`、`x86_64` |
 | 实现 | Kotlin、Compose、Media3 1.11.1、SMBJ、NanoHTTPD、OkHttp、Android NSD、原生 AirPlay 接收库 |
@@ -390,7 +390,9 @@ python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun \
 
 ### 交付与发布状态
 
-**本地试用包**　`dist/JingyuCast-2.2.0-alpha1.apk` 基于 `d188c79`，仅在打包时调整版本号、版本码（15）与电视版本文字。包含 N04、N05，**不含 N01–N03 和 N06–N10**。签名和权限与 2.1 预览版一致，SHA-256 为 `6f16b3e0cf38e38321cd1d803cada2a3cd57caad162b08d4b85db8a094cc568a`。未发布 Release。下一次打包注意仓库中仍为 2.1 的版本配置，避免覆盖旧包。
+**当前试用包**　`dist/JingyuCast-2.2.0-alpha2.apk` 基于 `e6275a7`，版本码 16，包含 N01–N10 的首版。APK 共 43,973,486 字节，SHA-256 为 `35cb61f3b11e4ef27b83ea36e27580635f11a011fec28186a984e26e65477379`。同提交源码、校验命令和升级步骤见[试用清单](docs/daily-use-verification.md)。
+
+**旧试用包**　`dist/JingyuCast-2.2.0-alpha1.apk` 基于 `d188c79`，仅在打包时调整版本号、版本码（15）与电视版本文字。包含 N04、N05，**不含 N01–N03 和 N06–N10**。签名和权限与 2.1 预览版一致，SHA-256 为 `6f16b3e0cf38e38321cd1d803cada2a3cd57caad162b08d4b85db8a094cc568a`。未发布 Release。
 
 2.1 的 APK、源码包和专用摘要文件在原构建工作区的 `dist/`，该目录由 Git 忽略。新克隆缺少这些文件属于预期。仓库内另有 [PDF 指南](docs/JingyuCast-Home.pdf) 和 [离线网页版](docs/home-experience.html)。
 
@@ -409,7 +411,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 
 后续发版先确认范围与版本。以下为操作提示，不表示已安排发布。
 
-1. 升级版本时同步检查 [应用版本](app/build.gradle.kts)、[签名脚本](tools/sign.sh)、[源码打包](tools/package-source.sh)、[APK 检查](tests/check-apk.py) 中的版本与文件名。源码脚本显式列举根目录文件，当前未列入 `todo.md` 和 `AGENT.md`。若源码包也用于交接，应将其纳入打包并检查归档。
+1. 升级版本时同步检查 [应用版本](app/build.gradle.kts)、[签名脚本](tools/sign.sh)、[源码打包](tools/package-source.sh)、[APK 检查](tests/check-apk.py) 中的版本与文件名。源码脚本已包含 `todo.md` 和 `AGENT.md`，打包前要检查输入目录中的未跟踪文件。
 2. 使用与发行源码同一提交的构建产物，核对 APK 内提交号。现有 `tools/sign.sh` 读取未签名 Release 包，只在有原签名材料的环境使用。不要把密钥、口令、`local.properties` 或用户媒体写入 Git、报告或源码包。
 3. 签名后运行 `python3 tests/check-apk.py`。从干净的发布源码树执行 `./tools/package-source.sh`，避免把 `docs/` 下未跟踪的草稿一起打包。更新交付文件摘要、[使用说明](README.md)、测试记录与变更说明。推送、合并、发布分别按实际授权和结果登记。
 
@@ -438,6 +440,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | 2026-12-30 | 2.2 · N03 · Codex | `feature/2.2-daily-use` 已推送，代码 [`eaf32e8`](https://github.com/fttz8706/jingyutouping/commit/eaf32e86d9857c6b52101af8a51af0676c2e9c1d)。定向回归 59 项通过，含新增发现 1 项、存储 4 项、电视交互 9 项 | 待 Redmi 实测 Mac 变更 IP、同名候选和取消。下一项可接 N02 跨目录继续观看，先限定本次登录中已授权的收藏 |
 | 2026-12-30 | 2.2 · N02 · Codex | `feature/2.2-daily-use` 已推送，代码 [`4d56bb5`](https://github.com/fttz8706/jingyutouping/commit/4d56bb59e62bb14871ce41fb06088cf82f3c2638)。定向回归 84 项通过，含新增进度查询 7 项、SMB 回环 1 项、电视交互 7 项 | 在 Redmi 核对跨目录播放、字幕与撤权。下一项为 N01 记住 Mac 登录凭据，先验证设备身份识别，无法确认时保留手动登录 |
 | 2026-12-30 | 2.2 · N01 · Codex | `feature/2.2-daily-use` 已推送，代码 [`ee7bd07`](https://github.com/fttz8706/jingyutouping/commit/ee7bd079ac26d7a38fc68f60e42616916a9b3838)。定向回归 105 项通过，其中新增 21 项，覆盖密文存取、收藏撤销、SMB 认证前检查和电视交互 | 2.2 的 N01–N10 均待真机。先打包含全部改动的试用包，验证 Redmi 重启、真实密钥、改密与同名 Mac，按 N10 对照表核对唤醒效果 |
+| 2026-12-30 | 2.2 · 预览 2 · Codex | [`e6275a7`](https://github.com/fttz8706/jingyutouping/commit/e6275a725ac177fe7a5ece1ca0ecd18531c8e6b3) 已推送，Release 构建、签名、对齐、包内容检查、镜像模拟和 DLNA 回环通过。[试用包及清单](docs/daily-use-verification.md) | 覆盖安装和 N01–N10 待真机。2.3 先做 N11 音画校准预研 |
 
 N04 使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 11 个测试类（不含后加的 EpisodeTimelineTest）。本地输出为 `build/n04/verified-tests.log`。
 
