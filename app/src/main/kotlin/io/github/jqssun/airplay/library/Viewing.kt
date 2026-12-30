@@ -56,7 +56,8 @@ internal data class RepeatRange(val start: Long? = null, val end: Long? = null) 
         position >= start + 1000 -> copy(end = position)
         else -> RepeatRange(position.coerceAtLeast(0))
     }
-    fun seek(position: Long) = if (start != null && end != null && position !in start..end)
+    // Playback loops as soon as it reaches B. An explicit seek to B must be able to stay there.
+    fun seek(position: Long) = if (start != null && end != null && position !in start until end)
         RepeatRange() else this
     val label get() = when {
         start == null -> "设置起点 A"

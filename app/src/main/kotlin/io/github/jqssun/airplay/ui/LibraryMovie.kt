@@ -497,6 +497,23 @@ internal fun LibraryMovie(
     LaunchedEffect(menu, player) {
         if (!menu && !counting) focus.requestFocusUntilLanded()
     }
+    fun closeMenu() {
+        lastInput = SystemClock.elapsedRealtime()
+        visible = true
+        menu = false
+    }
+    fun bookmarkPlayer(): Player? = player?.takeIf {
+        menu && failure == null && timeline.end == null && sleep.alarm?.remainingMs() != 0L
+    }
+    fun jumpToBookmark(ms: Long): Boolean {
+        val p = bookmarkPlayer() ?: return false
+        // The usual seek listener updates subtitles, skip detection and the A–B range.
+        if (!p.seekToBookmark(ms)) return false
+        undoIntro = false
+        if (!remote.connected) remote.disable()
+        closeMenu()
+        return true
+    }
     val spSize = listOf(17, 22, 28)[size]
     val captionStyle = remember(backdrop) {
         CaptionStyleCompat(android.graphics.Color.WHITE, if (backdrop) 0xb3000000.toInt() else 0, 0,
@@ -571,15 +588,13 @@ internal fun LibraryMovie(
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
                 extras = {
+                    MovieBookmarkOption(id, { bookmarkPlayer()?.bookmarkPosition() }, ::jumpToBookmark)
                     ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->
                         store.setSkipSettings(folder, library.account, settings)
                         skip = settings
                         skipDisabled = false
                     }, { skipDisabled = true }, audioPreference, textPreference, ::extra, ::prefer)
-                }, close = {
-                lastInput = SystemClock.elapsedRealtime()
-                menu = false
-            })
+                }, close = ::closeMenu)
         } else if (visible) {
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xf2030b1a))))
