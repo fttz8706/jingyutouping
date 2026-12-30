@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.jqssun.airplay.hasLocalNetwork
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.Apricot
 import io.github.jqssun.airplay.ui.theme.Mist
@@ -111,6 +112,11 @@ internal fun SavedFolders(
                 Note(current.host)
                 CastButton("使用此目录", Icons.Rounded.Lan, Modifier.fillMaxWidth().focusRequester(first)) {
                     use(current)
+                }
+                if (current in folders) MacWakeOption(current, onOpen = { confirm = false }, use = {
+                    if (current in store.favorites) use(current)
+                }) { onAttempt ->
+                    MacWake.tryWake(current, { store.favorites }, { context.hasLocalNetwork() }, onAttempt)
                 }
                 if (current != folders.firstOrNull()) CastButton("设为默认目录", Icons.Rounded.Star, Modifier.fillMaxWidth()) {
                     save(listOf(current) + (folders - current))
