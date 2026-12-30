@@ -261,7 +261,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Spacer(Modifier.width(10.dp))
             Text("镜屿投屏", fontSize = 20.sp, color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             Spacer(Modifier.width(10.dp))
-            Text("2.1 预览", Modifier.background(Color(0x27c6ddf4), RoundedCornerShape(6.dp))
+            Text("2.2 预览", Modifier.background(Color(0x27c6ddf4), RoundedCornerShape(6.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp), color = Mist, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             Icon(if (link.ip.isEmpty()) Icons.Rounded.WifiOff else if (link.wired) Icons.Rounded.Lan else Icons.Rounded.Wifi,
@@ -433,7 +433,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 }
                 CastButton("更多工具", Icons.Rounded.Tune, child(Page.TOOLS).fillMaxWidth(),
                     detail = "手机工具、DLNA、免打扰与临时后台接收") { open(Page.TOOLS) }
-                Note("镜屿投屏 2.1 预览   ·   基于 UxPlay   ·   GPLv3")
+                Note("镜屿投屏 2.2 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.TOOLS -> {
                 CastButton("手机工具    ·    统一扫码", Icons.Rounded.Devices, child(Page.QUICK, true).fillMaxWidth(),

@@ -104,7 +104,7 @@ internal fun deviceDescription(name: String, uuid: String, eventBase: String) = 
     append("""<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0">""")
     append("<specVersion><major>1</major><minor>0</minor></specVersion><device>")
     append("<deviceType>$RENDERER_URN</deviceType><friendlyName>${xml(name)} · DLNA</friendlyName>")
-    append("<manufacturer>Jingyu Cast</manufacturer><modelName>Jingyu Cast TV</modelName><modelNumber>2.1</modelNumber>")
+    append("<manufacturer>Jingyu Cast</manufacturer><modelName>Jingyu Cast TV</modelName><modelNumber>2.2</modelNumber>")
     append("<UDN>$uuid</UDN><dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC><serviceList>")
     for (service in RendererService.entries) {
         val id = service.label

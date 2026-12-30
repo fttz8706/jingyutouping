@@ -30,8 +30,8 @@ android {
         applicationId = "home.jingyu.cast.preview"
         minSdk = 24
         targetSdk = 37
-        versionCode = 14
-        versionName = "2.1.0-alpha1"
+        versionCode = 16
+        versionName = "2.2.0-alpha2"
 
     }
 

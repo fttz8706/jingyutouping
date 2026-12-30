@@ -6,7 +6,7 @@ import struct
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-apk = root / "dist/JingyuCast-2.1.0-alpha1.apk"
+apk = root / "dist/JingyuCast-2.2.0-alpha2.apk"
 with zipfile.ZipFile(apk) as bundle:
     assert bundle.testzip() is None
     for page in ("album", "remote", "diagnostics", "clip", "quick", "link", "report"):
@@ -44,6 +44,14 @@ with zipfile.ZipFile(apk) as bundle:
                 "network/RendererServer", "network/RendererDiscovery", "network/RendererEvents",
                 "ui/QuickScreenKt", "ui/NetworkVideoKt", "ui/ShareReportKt", "ui/HealthCheckKt"):
         assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex, cls
+    # Check the entry points for all ten 2.2 features in the actual APK.
+    for cls in ("library/LoginVault", "ui/LoginOptionsKt", "library/FavoriteHistory",
+                "ui/FavoriteAddressPickerKt", "ui/MovieSleepTimer", "ui/SkipOptionsKt",
+                "library/MovieSearch", "library/PlaylistStore", "library/BookmarkStore",
+                "library/MovieTime", "library/MacWake"):
+        assert ("Lio/github/jqssun/airplay/" + cls + ";").encode() in dex, cls
+    for test in (b"SavedLoginTvTest", b"FavoriteHistoryTvTest", b"MacWakeTest"):
+        assert test not in dex, test
     assert b"Lokhttp3/OkHttpClient;" in dex
     assert b"Landroidx/media3/datasource/okhttp/OkHttpDataSource;" in dex
     for test in (b"LibraryLoopbackTest", b"HomeTvTest", b"LocalExperienceTest", b"RendererTest;",

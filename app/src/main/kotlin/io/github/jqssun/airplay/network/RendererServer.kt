@@ -176,5 +176,5 @@ internal class RendererServer(
         }
     }
 
-    companion object { const val SERVER_NAME = "Android/7.0 UPnP/1.0 JingyuCast/2.1" }
+    companion object { const val SERVER_NAME = "Android/7.0 UPnP/1.0 JingyuCast/2.2" }
 }
