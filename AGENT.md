@@ -18,6 +18,7 @@
 | AirPlay 接收 | `AirPlayService` 管启停和原生回调，`bridge/NativeBridge.kt` 对接 JNI，`discovery/NsdServiceManager.kt` 发布服务，`service/CastControl.kt` 管会话。服务已运行时，仍需检查局域网权限、IP 和广播状态。 |
 | 镜像、直投与音乐 | 镜像解码和显示看 `renderer/VideoRenderer.kt`、`renderer/VideoPipeline.kt`，AirPlay 视频直投看 `renderer/AirPlayVideoPlayer.kt`，音乐遥控和定时看 `audio/`。 |
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
+| 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
 | 记住 Mac 登录 | `ui/LoginOptions.kt` 处理保存、使用和忘记。`library/LoginVault.kt` 用 Android Keystore 加密，`LibraryStore` 将随机记录编号关联到确切收藏。每次复用先由用户核对原 Mac，`SmbLibrary` 在每次认证前检查授权和服务器标识。GUID 只能检测变化，不能用来自动登录。 |
 | 跨目录继续观看 | `ui/LibraryShelves.kt` 的 `RecentBrowser` 默认只看本目录。用户主动查看收藏后，`library/FavoriteHistory.kt` 仅重读当前登录同一 IP 的收藏。选片先复查目录和文件，切目录清空临时队列。 |
