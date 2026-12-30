@@ -15,7 +15,7 @@
 | 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
-| 后续增量 | **0/38 已完成**，12 项待开发、12 项待扩展、8 项待预研、6 项待真机 | N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。首轮通过 127/129，超时的 2 项单独复测通过，见[交接日志](#交接日志) |
+| 后续增量 | **0/38 已完成**，12 项待开发、12 项待扩展、7 项待预研、7 项待真机 | N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。见[交接日志](#交接日志) |
 | 发布 | 2.1 分支已推送，签名 APK、源码包、指南已在本地校验 | 未合并到 `main`，未将 2.1 安装包发布为 GitHub Release |
 
 1. 先看 [2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
@@ -31,7 +31,7 @@ git rev-list --left-right --count HEAD...origin/feature/2.2-daily-use
 ```
 
 3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。两个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
-4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。下一项为 N10 Mac 网络唤醒预研，需分别验证 Mac mini 和 Mac Pro。无设备可先评估 N01–N03 的设备身份和进度归属。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。2.2 余下 N01–N03，建议先从 N03 地址变更与设备身份核对入手。
 5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 分支已推送，尚未发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
@@ -120,13 +120,13 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 
 | 建议版本 | 候选范围 | 待开发 | 待扩展 | 待预研 | 待真机 | 已完成 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 2.2 | [日常使用](#日常使用) N01–N10 | 1 | 2 | 1 | 6 | 0/10 |
+| 2.2 | [日常使用](#日常使用) N01–N10 | 1 | 2 | 0 | 7 | 0/10 |
 | 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 2 | 0 | 0/8 |
 | 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 5 | 1 | 0 | 0 | 0/6 |
 | 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0 | 0/6 |
 | 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0 | 0/6 |
 | 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0 | 0/2 |
-| 合计 | 6 个候选版本 | 12 | 12 | 8 | 6 | **0/38** |
+| 合计 | 6 个候选版本 | 12 | 12 | 7 | 7 | **0/38** |
 
 - **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。预研做完只记录结论。
 - **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
@@ -177,8 +177,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
   电视播放设置支持按时、分、秒预览并确认跳转。小时不按 24 取模，分秒限 0–59，至少填写一项。时长未知、目标达到片尾或播放器不支持定位时不跳转。输入法完成键只移动焦点。与书签共用跳转逻辑，保留播放或暂停状态，跳出 A–B 循环前提示。
   - 2026-12-30 · Codex · `feature/2.2-daily-use` · 已推送 `fac8d7a`。见[时间跳转代码与用例](#代码入口)、[回归命令](#执行顺序)和[交接日志](#交接日志)。
   - 真机补验时，分别在播放和暂停时打开面板，用遥控器和输入法操作。验证返回、取消、非法数字、片尾边界、缓冲后重试。跳到循环区间内、B 点和区间外，核对字幕校时、电视进度与手机遥控进度。
-- [ ] **N10 Mac 网络唤醒** · `待预研` · P2\
-  当前只能提示用户确认 Mac 已唤醒。分别验证 Mac mini、Mac Pro 的休眠设置和网络条件，记录手动唤醒对照。可行时仅对用户配置的设备提供唤醒和有限重试，超时提示手动唤醒。
+- [ ] **N10 Mac 网络唤醒** · `待真机` · P2\
+  用户在电视收藏目录中确认后，尝试访问该收藏地址的共享端口，依赖 macOS 和网络自身的唤醒能力。最多 4 次、总预算 12 秒，响应即停，超时提示手动唤醒。取消或切后台终止等待。只检查连通性，不广播、不提交凭据、不自动登录。
+  - 2026-12-30 · Codex · `feature/2.2-daily-use` · 已推送 `49eee30`。见[代码与用例](#代码入口)、[回归命令](#执行顺序)和[交接日志](#交接日志)。
+  - 按[真机对照表](docs/mac-wake-verification.md)记录 Mac mini 和 Mac Pro 的能源开关、网络接法、清醒基线、睡眠后电视尝试及手动唤醒对照。端口响应不计作唤醒证据。
 
 ### 投屏与电视体验
 
@@ -271,6 +273,7 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | 接收服务、免打扰、后台 | [MainActivity.kt](app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt)、[MainViewModel.kt](app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt)、[AirPlayService.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt)、[CastControl.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastControl.kt) | [DeviceManagementTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/DeviceManagementTest.kt)、[ReceiverObserverTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/ReceiverObserverTest.kt)、[LocalExperienceTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LocalExperienceTest.kt) |
 | 镜像、音乐、AirPlay 直投 | [VideoPipeline.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt)、[VideoRenderer.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt)、[FirstFrames.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/FirstFrames.kt)、[MusicSleepTimer.kt](app/src/main/kotlin/io/github/jqssun/airplay/audio/MusicSleepTimer.kt)、[AirPlayVideoPlayer.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/AirPlayVideoPlayer.kt) | [MirrorStabilityTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MirrorStabilityTest.kt)、[MusicSleepTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MusicSleepTest.kt)、[StabilityTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/StabilityTest.kt)、[mirror.sh](tests/mirror.sh) |
 | 报告和网络诊断 | [CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[LocalChecks.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/LocalChecks.kt)、[LinkProbe.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/LinkProbe.kt)、[OneTimeReport.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/OneTimeReport.kt)、[diagnostics.html](app/src/main/assets/diagnostics.html)、[report.html](app/src/main/assets/report.html) | [CastDiagnosticsTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/CastDiagnosticsTest.kt)、[diagnostics.sh](tests/diagnostics.sh)、[tools.sh](tests/tools.sh) |
+| Mac 网络唤醒试用 | [LibraryShelves.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryShelves.kt)、[MacWakeOption.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/MacWakeOption.kt)、[MacWake.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MacWake.kt) | [MacWakeTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MacWakeTest.kt)、[MacWakeTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MacWakeTvTest.kt)、[Mac 本机检查](tools/check-mac-wake.sh)、[对照试验](docs/mac-wake-verification.md) |
 | 共享、进度、字幕 | [LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt)、[MovieRecovery.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieRecovery.kt)、[Subtitles.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Subtitles.kt) | [LibraryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LibraryTest.kt)、[LibraryLoopbackTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LibraryLoopbackTest.kt)、[MovieRecoveryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MovieRecoveryTest.kt)、[with-smb.py](tests/with-smb.py) |
 | 电视端影片搜索 | [LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[MovieSearchPanel.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieSearchPanel.kt)、[MovieSearch.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieSearch.kt) | [MovieSearchTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MovieSearchTest.kt)、[MovieSearchTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MovieSearchTvTest.kt)，核对原目录顺序、焦点与队列 |
 | 永久播放列表 | [PlaylistPanel.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/PlaylistPanel.kt)、[PlaylistStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/PlaylistStore.kt)、[Catalog.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/Catalog.kt) | [PlaylistStoreTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/PlaylistStoreTest.kt)、[MoviePlaylistTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MoviePlaylistTvTest.kt)，核对账号和目录隔离、版本变更、缺失项与队列顺序 |
@@ -356,13 +359,24 @@ python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun \
   --tests '*MovieRecoveryTest' --tests '*MovieSourceRecoveryTest'
 ```
 
+N10 定向验证覆盖收藏切换、输入校验、等待取消、TCP 回环和临时 SMB 共享。Mac 端脚本的模拟输出检查可在 Linux 上运行。实机步骤见[对照表](docs/mac-wake-verification.md)。
+
+```bash
+bash tests/mac-wake-check.sh
+python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest --rerun \
+  --tests '*MacWakeTest' --tests '*MacWakeTvTest' \
+  --tests '*TvSmokeTest.choosingAnotherMacRequiresFreshCredentialsAndCanChangeDefault' \
+  --tests '*TvSmokeTest.remoteOpensLibraryAndInvalidAddressesStayLocal' --tests '*TvSmokeTest.recent*' \
+  --tests '*LibraryTest' --tests '*LibraryMediaTest' --tests '*LibraryLoopbackTest' --tests '*MovieSourceRecoveryTest'
+```
+
 - 结果定位在 `app/build/test-results/testDebugUnitTest/TEST-*.xml`、`app/build/reports/tests/testDebugUnitTest/index.html` 和 `app/build/reports/lint-results-release.xml`。浏览器和协议脚本记录命令、引擎及通过/失败输出。
 - 短片传输压力测试可另跑 `JINGYU_STRESS=1 JINGYU_BROWSER=chromium bash tests/clip.sh`，先预留超过 384 MiB 空间。真实解码和家庭网络按 V 清单复测。
 - 更多细节见 [构建与来源](README.md#开发与来源)、[可复现检查](docs/home-experience-verification.md#可以复现的检查) 和 [独立镜像测试](docs/optimization-verification.md#在独立-android-模拟器验证镜像画面)。
 
 ### 交付与发布状态
 
-**本地试用包**　`dist/JingyuCast-2.2.0-alpha1.apk` 基于 `d188c79`，仅在打包时调整版本号、版本码（15）与电视版本文字。包含 N04、N05，**不含 N06–N09**。签名和权限与 2.1 预览版一致，SHA-256 为 `6f16b3e0cf38e38321cd1d803cada2a3cd57caad162b08d4b85db8a094cc568a`。未发布 Release。下一次打包注意仓库中仍为 2.1 的版本配置，避免覆盖旧包。
+**本地试用包**　`dist/JingyuCast-2.2.0-alpha1.apk` 基于 `d188c79`，仅在打包时调整版本号、版本码（15）与电视版本文字。包含 N04、N05，**不含 N06–N10**。签名和权限与 2.1 预览版一致，SHA-256 为 `6f16b3e0cf38e38321cd1d803cada2a3cd57caad162b08d4b85db8a094cc568a`。未发布 Release。下一次打包注意仓库中仍为 2.1 的版本配置，避免覆盖旧包。
 
 2.1 的 APK、源码包和专用摘要文件在原构建工作区的 `dist/`，该目录由 Git 忽略。新克隆缺少这些文件属于预期。仓库内另有 [PDF 指南](docs/JingyuCast-Home.pdf) 和 [离线网页版](docs/home-experience.html)。
 
@@ -406,6 +420,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | 2026-12-30 | 2.2 · N07 · Codex | `feature/2.2-daily-use` 已推送，代码 [`f99cfe5`](https://github.com/fttz8706/jingyutouping/commit/f99cfe57b24de57763483fe05493a3fd23760653)。片单存储 7 项、电视交互 5 项通过，覆盖登录隔离、版本核对、缺失项、调序和队列替换 | 待 Redmi 重启后登录，核对文件变动、遥控器操作和连播顺序。下一项可接 N08 影片书签 |
 | 2026-12-30 | 2.2 · N08 · Codex | `feature/2.2-daily-use` 已推送，代码 [`a8fe9f1`](https://github.com/fttz8706/jingyutouping/commit/a8fe9f11c900dbe38c56ba94a5db2d7e3d62f034)。存储 7 项、播放器 3 项、电视交互 4 项通过，覆盖跨登录和文件变更、准确跳转、改名、删除、长列表焦点 | 待 Redmi 实测暂停跳转、字幕、A–B 终点及重新登录。下一项可接 N09 精确时间跳转 |
 | 2026-12-30 | 2.2 · N09 · Codex | `feature/2.2-daily-use` 已推送，代码 [`fac8d7a`](https://github.com/fttz8706/jingyutouping/commit/fac8d7a714b994deecc899a5e3f70469583d7bce)。新增时间校验 5 项、电视交互 4 项、播放器 1 项通过，覆盖超长影片、非法时间、循环提示、输入法、取消与重试 | 待 Redmi 核对解码落点、字幕和手机进度。下一项可接 N10 Mac 网络唤醒预研 |
+| 2026-12-30 | 2.2 · N10 · Codex | `feature/2.2-daily-use` 已推送，代码 [`49eee30`](https://github.com/fttz8706/jingyutouping/commit/49eee303e1e9d9142046ce515b7555dd8b0f04ab)。最终一轮 30 项定向测试通过，含新增连接 7 项、电视交互 4 项。Mac 检查脚本的模拟输出验证通过 | 按[对照表](docs/mac-wake-verification.md)分别实测两台 Mac。端口可达不能作为迁移记录或发送凭据的身份依据 |
 
 N04 使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 11 个测试类（不含后加的 EpisodeTimelineTest）。本地输出为 `build/n04/verified-tests.log`。
 
@@ -418,6 +433,8 @@ N07 使用 JDK 17、Kotlin 2.2.10 和 Compose 编译插件，基于已有 Debug 
 N08 使用 JDK 17、Kotlin 2.2.10 和 Compose 编译插件，基于已有 Debug 产物及 N07 的定向编译结果，重新编译本轮全部 8 个 Kotlin 文件。使用 `tests/with-smb.py` 启动临时只读共享，JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 20 个测试类及指定方法，119 项通过，0 失败、0 跳过。含 14 项新增书签测试，另补 A–B 循环起止位置断言。播放器用 Media3 Player 代理验证调用和目标毫秒数，实际解码落点与字幕同步仍待真机核对。最终日志为本地 `build/n08/full1.output`。未运行全量 Gradle 测试或构建新 APK。
 
 N09 使用 JDK 17、Kotlin 2.2.10 和 Compose 编译插件，基于已有 Debug 产物与前两轮定向编译结果重新编译变更文件。通过 `tests/with-smb.py` 启动临时只读共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 22 个测试类及指定方法。首轮 127/129 通过，0 跳过。新增 10 项全部通过。`MovieBookmarkTvTest` 的改名后删除和跳转失败恢复用例分别在等待控件和等待界面空闲时超时。保持原超时和断言，用同一批编译产物单独复测该类，4/4 通过。未确认首次超时的原因。日志为本地 `build/n09/full1.output` 和 `build/n09/retest1.output`。未做全量 Gradle 测试、重新打包或真机验收。
+
+N10 使用 JDK 17、Kotlin 2.2.10 和 Compose 编译插件，基于已有 Debug 产物和前几轮定向编译结果重新编译本轮 5 个 Kotlin 文件。用 JUnit 4、Robolectric 和 `tests/with-smb.py` 启动的临时只读共享运行[定向回归](#执行顺序)。首轮 27/29 通过，`LibraryMediaTest` 和 `LibraryLoopbackTest` 各有 1 项列目录时连接中断，原因未确认。补充 TCP 回环无应用数据测试和遥控器焦点验证后，最终一轮 30 项全部通过，0 跳过。未调整 SMB 超时或测试断言。日志为本地 `build/n10/full1.output` 和 `build/n10/full2.output`。`tests/mac-wake-check.sh` 仅验证了模拟的 macOS 命令输出。未运行全量 Gradle 测试、构建新 APK 或做真机验收。
 
 后续追加记录可直接复制下面的格式，删掉不适用项。
 
