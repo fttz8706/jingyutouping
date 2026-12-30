@@ -4,9 +4,12 @@ package io.github.jqssun.airplay.library
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
+import java.util.UUID
 
 internal data class ResumeRow(val entry: Entry, val id: String, val position: Long, val savedAt: Long)
 
@@ -18,7 +21,8 @@ internal fun folderIdentity(folder: Folder, account: String): String {
 }
 
 /** Only explicit preferences and bounded, opaque resume records. */
-internal class LibraryStore(context: Context) {
+internal class LibraryStore(context: Context, private val vault: LoginVault) {
+    constructor(context: Context) : this(context, LoginVault(context.applicationContext))
     private val settings = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val history = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
 
@@ -107,10 +111,16 @@ internal class LibraryStore(context: Context) {
             val entries = value.distinct()
             require(entries.size <= MAX_FOLDERS)
             val removed = favorites - entries.toSet()
+            val revoked = removed.mapNotNull(::loginId)
             settings.edit {
-                removed.forEach { remove(aliasKey(it)) }
+                removed.forEach {
+                    remove(aliasKey(it))
+                    remove(loginKey(it))
+                }
                 writeFolders(entries)
             }
+            if (removed.isNotEmpty()) favoriteRevision++
+            revoked.forEach(vault::delete)
         }
 
     private fun SharedPreferences.Editor.writeFolders(entries: List<Folder>) {
@@ -127,12 +137,67 @@ internal class LibraryStore(context: Context) {
         if (index < 0 || original.components != replacement.components || replacement in entries) return false
         entries[index] = replacement
         val title = alias(original)
+        val revoked = loginId(original)
         settings.edit {
             writeFolders(entries)
             remove(aliasKey(original))
+            remove(loginKey(original))
             putString(aliasKey(replacement), title)
         }
+        favoriteRevision++
+        revoked?.let(vault::delete)
         true
+    }
+
+    // Preferences hold only a random handle. Removing or moving the favorite revokes it in the same edit.
+    private fun loginKey(folder: Folder) = "login/${folder.host}/${folder.label}"
+
+    fun loginId(folder: Folder): UUID? = synchronized(favoritesLock) {
+        val value = settings.all[loginKey(folder)] as? String ?: return null
+        if (folder !in favorites) return null
+        runCatching { UUID.fromString(value) }.getOrNull()
+    }
+
+    suspend fun rememberLogin(folder: Folder, login: SavedLogin): Boolean {
+        val (revision, previous) = synchronized(favoritesLock) {
+            if (folder !in favorites) return false
+            favoriteRevision to loginId(folder)
+        }
+        val id = UUID.randomUUID()
+        var published = false
+        try {
+            if (!withContext(Dispatchers.IO) { vault.save(id, folder, login) }) return false
+            val job = currentCoroutineContext()
+            synchronized(favoritesLock) {
+                job.ensureActive()
+                if (revision != favoriteRevision || folder !in favorites || previous != loginId(folder)) return false
+                settings.edit { putString(loginKey(folder), id.toString()) }
+                published = true
+                previous?.let(vault::delete)
+            }
+            return true
+        } finally {
+            if (!published) vault.delete(id)
+        }
+    }
+
+    suspend fun readLogin(folder: Folder, id: UUID): SavedLogin? {
+        if (loginId(folder) != id) return null
+        var login: SavedLogin? = null
+        try {
+            withContext(Dispatchers.IO) { login = vault.read(id, folder) }
+            if (loginId(folder) != id) return null
+            return login.also { login = null }
+        } finally {
+            login?.close()
+        }
+    }
+
+    fun forgetLogin(folder: Folder, id: UUID) = synchronized(favoritesLock) {
+        if (loginId(folder) != id) return@synchronized
+        settings.edit { remove(loginKey(folder)) }
+        favoriteRevision++
+        vault.delete(id)
     }
 
     // Display names belong to the exact saved location and never participate in login or history.
@@ -147,6 +212,7 @@ internal class LibraryStore(context: Context) {
     companion object {
         const val MAX_FOLDERS = 8
         private val favoritesLock = Any()
+        private var favoriteRevision = 0L
     }
 
     var autoplay: Boolean

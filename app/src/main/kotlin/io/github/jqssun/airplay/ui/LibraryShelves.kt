@@ -72,13 +72,13 @@ internal fun SavedFolders(
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(42.dp)) {
         Column(Modifier.width(276.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             ShelfHeading("收藏目录", "${folders.size} / ${LibraryStore.MAX_FOLDERS} 个目录")
-            Note("打开家庭媒体库时会填入默认目录。选择其他目录后，请重新输入对应的 Mac 账户和密码。")
+            Note("打开家庭媒体库时会填入默认目录。选择其他目录后，请重新登录。")
             if (current == null) {
                 CastButton("新建连接", Icons.Rounded.Add, Modifier.fillMaxWidth()
                     .thenIf(folders.isEmpty()) { focusRequester(first) }) { use(null) }
                 CastButton("返回登录页", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth(), onClick = close)
             } else {
-                Note("移除收藏会删除保存的别名、地址和路径。Mac 上的文件与观看进度都会保留。")
+                Note("移除收藏也会删除别名和已保存的登录。Mac 上的文件与观看进度都会保留。")
             }
         }
         if (current == null) {

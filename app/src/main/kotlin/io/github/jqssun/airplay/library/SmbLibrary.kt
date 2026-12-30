@@ -17,6 +17,7 @@ import java.io.Closeable
 import java.io.EOFException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -41,7 +42,8 @@ internal fun connectionFailure(error: Throwable): LibraryFailure {
     }
     if (transient) return LibraryFailure("连接中断，请确认 Mac 已唤醒并检查家庭网络", retryable = true)
     return when (status) {
-        NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCESS_DENIED, NtStatus.STATUS_PASSWORD_EXPIRED ->
+        NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCESS_DENIED, NtStatus.STATUS_PASSWORD_EXPIRED,
+        NtStatus.STATUS_ACCOUNT_DISABLED ->
             LibraryFailure("请核对 Mac 账户、密码及共享文件夹的读取权限", action = LibraryAction.LOGIN)
         NtStatus.STATUS_BAD_NETWORK_NAME, NtStatus.STATUS_OBJECT_PATH_NOT_FOUND,
         NtStatus.STATUS_OBJECT_NAME_NOT_FOUND ->
@@ -50,39 +52,77 @@ internal fun connectionFailure(error: Throwable): LibraryFailure {
     }
 }
 
-/** The UI owns the login until it leaves the library. No credentials in URIs, logs or storage. */
-internal class SmbLibrary(
+/** The UI owns this session. Only an explicit save may take a copy from a successful manual login. */
+internal class SmbLibrary private constructor(
     val account: String,
-    password: String,
-    private val connect: (SMBClient, String) -> Connection = { client, host -> client.connect(host) }
+    private val secret: CharArray,
+    private val binding: Binding?,
+    private val connect: (SMBClient, String) -> Connection
 ) : Closeable {
-    private val secret = password.toCharArray()
+    constructor(
+        account: String, password: String,
+        connect: (SMBClient, String) -> Connection = { client, host -> client.connect(host) }
+    ) : this(account, password.toCharArray(), null, connect)
+
+    private class Binding(val host: String, val guid: UUID, val stillAllowed: () -> Boolean)
+    val usesSavedLogin get() = binding != null
+    private val listed = linkedMapOf<Folder, UUID>()
     private var closed = false
 
     @Synchronized
     override fun close() {
         closed = true
         secret.fill('\u0000')
+        listed.clear()
     }
 
     @Synchronized
-    private fun login(): AuthenticationContext {
+    fun snapshotLogin(folder: Folder): SavedLogin? {
+        if (closed || usesSavedLogin) return null
+        val guid = listed[folder] ?: return null
+        return SavedLogin(account, secret.copyOf(), guid)
+    }
+
+    private fun rejectLogin(): Nothing {
+        close()
+        throw LibraryFailure("无法核对已保存的登录，请确认 Mac 后手动登录", action = LibraryAction.LOGIN)
+    }
+
+    @Synchronized
+    private fun checkAccess(folder: Folder) {
         if (closed) throw LibraryFailure("请重新连接共享", action = LibraryAction.LOGIN)
+        val saved = binding ?: return
+        if (folder.host != saved.host || saved.guid == ZERO || secret.isEmpty() || '\u0000' in secret) rejectLogin()
+        val allowed = try { saved.stillAllowed() } catch (_: Exception) { false }
+        if (!allowed || closed) rejectLogin()
+    }
+
+    @Synchronized
+    private fun login(folder: Folder, guid: UUID?): AuthenticationContext {
+        checkAccess(folder)
+        // The negotiated GUID can detect a change, but cannot authenticate a computer by itself.
+        if (binding != null && binding.guid != guid) rejectLogin()
         return AuthenticationContext(account, secret, "")
     }
 
-    private fun <T> open(folder: Folder, block: (SMBClient, DiskShare) -> T): T {
-        synchronized(this) { if (closed) throw LibraryFailure("请重新连接共享", action = LibraryAction.LOGIN) }
+    private fun <T> open(folder: Folder, block: (SMBClient, DiskShare, UUID?) -> T): T {
+        checkAccess(folder)
         val client = SMBClient(SmbConfig.builder().withSigningRequired(true)
             .withDfsEnabled(false).withDirectoryLeasingEnabled(false)
             // Bound individual operations. A paused player can leave a healthy socket idle for minutes.
             .withTimeout(8, TimeUnit.SECONDS).build())
         try {
             val connection = connect(client, folder.host)
-            val auth = login()
-            val session = try { connection.authenticate(auth) } finally { auth.password.fill('\u0000') }
+            val guid = connection.connectionContext?.serverGuid?.takeUnless { it == ZERO }
+            val auth = login(folder, guid)
+            val session = try {
+                connection.authenticate(auth)
+            } catch (e: SMBApiException) {
+                if (usesSavedLogin && connectionFailure(e).action == LibraryAction.LOGIN) close()
+                throw e
+            } finally { auth.password.fill('\u0000') }
             val share = session.connectShare(folder.share) as DiskShare
-            return block(client, share)
+            return block(client, share, guid)
         } catch (e: Throwable) {
             runCatching { client.close() }
             if (e is Exception || e is LinkageError) throw connectionFailure(e)
@@ -90,25 +130,37 @@ internal class SmbLibrary(
         }
     }
 
-    fun browse(folder: Folder): Catalog = open(folder) { client, share ->
-        client.use {
-            share.openDirectory(folder.path, setOf(AccessMask.FILE_LIST_DIRECTORY, AccessMask.FILE_READ_ATTRIBUTES),
-                null, SMB2ShareAccess.ALL, FILE_OPEN, null).use { directory ->
-                val entries = mutableListOf<Entry>()
-                var count = 0
-                for (item in directory) {
-                    if (++count > 2000) break
-                    val name = item.fileName
-                    val flags = item.fileAttributes
-                    if (!validName(name) || flags and HIDDEN != 0L) continue
-                    val dir = flags and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value != 0L
-                    if (dir && (folder.components.size >= 32 || folder.label.length + name.length >= 1024)) continue
-                    entries += Entry(name, dir, item.endOfFile.coerceAtLeast(0), item.lastWriteTime.windowsTimeStamp)
+    fun browse(folder: Folder): Catalog {
+        synchronized(this) { listed.remove(folder) }
+        return open(folder) { client, share, guid ->
+            val catalog = client.use { listDirectory(share, folder) }
+            synchronized(this) {
+                if (!closed && !usesSavedLogin && guid != null) {
+                    // Retain at most the current listing and one full favorites refresh.
+                    listed[folder] = guid
+                    if (listed.size > LibraryStore.MAX_FOLDERS + 1) listed.remove(listed.keys.first())
                 }
-                Catalog(entries, limited = count > 2000)
             }
+            catalog
         }
     }
+
+    private fun listDirectory(share: DiskShare, folder: Folder): Catalog =
+        share.openDirectory(folder.path, setOf(AccessMask.FILE_LIST_DIRECTORY, AccessMask.FILE_READ_ATTRIBUTES),
+            null, SMB2ShareAccess.ALL, FILE_OPEN, null).use { directory ->
+            val entries = mutableListOf<Entry>()
+            var count = 0
+            for (item in directory) {
+                if (++count > 2000) break
+                val name = item.fileName
+                val flags = item.fileAttributes
+                if (!validName(name) || flags and HIDDEN != 0L) continue
+                val dir = flags and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value != 0L
+                if (dir && (folder.components.size >= 32 || folder.label.length + name.length >= 1024)) continue
+                entries += Entry(name, dir, item.endOfFile.coerceAtLeast(0), item.lastWriteTime.windowsTimeStamp)
+            }
+            Catalog(entries, limited = count > 2000)
+        }
 
     fun reader(folder: Folder, entry: Entry): MediaReader {
         require(entry.isVideo)
@@ -130,7 +182,7 @@ internal class SmbLibrary(
         return Subtitles.parse(bytes)
     }
 
-    private fun openReader(folder: Folder, entry: Entry): MediaReader = open(folder) { client, share ->
+    private fun openReader(folder: Folder, entry: Entry): MediaReader = open(folder) { client, share, _ ->
         val file = share.openFile(entry.remotePath(folder),
             setOf(AccessMask.FILE_READ_DATA, AccessMask.FILE_READ_ATTRIBUTES),
             null, SMB2ShareAccess.ALL, FILE_OPEN, null)
@@ -156,8 +208,15 @@ internal class SmbLibrary(
         }
     }
 
-    private companion object {
-        val HIDDEN = FileAttributes.FILE_ATTRIBUTE_HIDDEN.value or FileAttributes.FILE_ATTRIBUTE_REPARSE_POINT.value
+    companion object {
+        private val HIDDEN = FileAttributes.FILE_ATTRIBUTE_HIDDEN.value or FileAttributes.FILE_ATTRIBUTE_REPARSE_POINT.value
+        private val ZERO = UUID(0, 0)
+
+        /** Only after the user has explicitly checked the original Mac for this favorite. */
+        fun fromSaved(
+            folder: Folder, login: SavedLogin, stillAllowed: () -> Boolean,
+            connect: (SMBClient, String) -> Connection = { client, host -> client.connect(host) }
+        ) = SmbLibrary(login.account, login.password.copyOf(), Binding(folder.host, login.serverGuid, stillAllowed), connect)
     }
 }
 
