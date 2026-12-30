@@ -67,10 +67,14 @@ class MirrorStabilityTest {
     @Test fun longRunWithDriftLossAndResyncCannotQueueUnboundedLatency() {
         val clock = MirrorClock()
         var now = 1000 * ms
+        var previous = now
         var pts = 1_000_000L
         // More than six hours at 60 fps with a drifting clock, interruptions and bursts.
         repeat(1_300_000) { i ->
-            val arrival = now + if (i % 1800 == 0) 140 * ms else 0L
+            // Queued frames can arrive together after a stall. Going backwards resets the clock
+            // and would skip the catch-up path this test is meant to exercise.
+            val arrival = maxOf(previous, now + if (i % 1800 == 0) 140 * ms else 0L)
+            previous = arrival
             val target = clock.deadline(pts, arrival, 80)
             if (target < arrival || target > arrival + MirrorClock.MAX_WAIT_NS ||
                 clock.cushionMs !in 0..24) fail("Unbounded delay at frame $i")

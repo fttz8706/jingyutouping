@@ -2,6 +2,7 @@
 """Check the running TV receiver through a temporary ADB forward. Use an idle test device."""
 import argparse
 import contextlib
+import math
 import plistlib
 import socket
 import subprocess
@@ -51,7 +52,25 @@ def request(conn, incoming, command, sequence, expected=200):
     return headers, body
 
 
-def session(port, timeout):
+def check_display(info, expected):
+    """Check the offer seen by a new sender, without logging receiver or client IDs."""
+    items = info.get("displays")
+    check(isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict),
+          "Expected one advertised display")
+    display = items[0]
+    width, height, fps = expected
+    for key, value in (("width", width), ("widthPixels", width), ("height", height),
+                       ("heightPixels", height), ("maxFPS", fps)):
+        actual = display.get(key)
+        check(type(actual) is int and actual == value, f"Unexpected display {key}, expected {value}")
+    # This receiver sends the refresh period in seconds, not the frequency.
+    period = display.get("refreshRate")
+    check(type(period) is float and math.isclose(period, 1 / fps, rel_tol=1e-5),
+          f"Expected display refresh period of 1/{fps} s")
+    print(f"PASS receiver offer {width}x{height} @ {fps} fps")
+
+
+def session(port, timeout, expected_display=None):
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as conn, conn.makefile("rb") as stream:
         for i in (1, 2, 3):
             if i == 2:
@@ -60,6 +79,8 @@ def session(port, timeout):
                 # Do not print device identifiers, pairing data or personal names.
                 check(isinstance(info, dict) and info.get("name") and info.get("model"),
                       "Missing receiver metadata")
+                if expected_display is not None:
+                    check_display(info, expected_display)
             else:
                 headers, _ = request(conn, stream, "OPTIONS *", i)
                 check(b"TEARDOWN" in headers.get(b"public", b""), "Incomplete command list")
@@ -104,14 +125,18 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True, help="ADB serial of an idle receiver using the default port")
     parser.add_argument("--sessions", type=int, choices=range(1, 21), default=3)
     parser.add_argument("--timeout", type=int, default=30, help="Socket timeout in seconds")
+    parser.add_argument("--expect-display", type=int, nargs=3, metavar=("WIDTH", "HEIGHT", "FPS"),
+                        help="Check the idle receiver's advertised limits before a new mirror session")
     parser.add_argument("--check-power", action="store_true",
                         help="Also check CPU lock lifetime on an idle 2.0 receiver with default settings")
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error("--timeout must be positive")
+    if args.expect_display and min(args.expect_display) < 1:
+        parser.error("--expect-display needs positive width, height and fps")
     with forward(args.serial) as local:
         if args.check_power:
             check_receiver_power(args.serial, local, args.timeout)
         for index in range(args.sessions):
-            session(local, args.timeout)
+            session(local, args.timeout, args.expect_display)
             print(f"PASS session {index + 1} of {args.sessions} · OPTIONS / info / OPTIONS", flush=True)

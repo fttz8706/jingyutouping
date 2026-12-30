@@ -1,9 +1,46 @@
 """Verify the signed universal package against the assets and prebuilt native runtime."""
 import hashlib
+import os
 import pathlib
 import re
+import shutil
 import struct
+import subprocess
 import zipfile
+
+
+JNI_PREFIX = "Java_io_github_jqssun_airplay_bridge_NativeBridge_"
+
+
+def nm_tools():
+    for name in ("llvm-nm", "nm"):
+        if path := shutil.which(name):
+            yield path
+    for key in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if home := os.getenv(key):
+            pattern = "toolchains/llvm/prebuilt/*/bin/llvm-nm"
+            yield from pathlib.Path(home).glob(pattern if "NDK" in key else "ndk/*/" + pattern)
+
+
+def verify_exports(native, expected):
+    # The ABI's local library has already been matched byte-for-byte against the APK.
+    for tool in nm_tools():
+        try:
+            symbols = subprocess.check_output(
+                [tool, "-D", "-g", "--defined-only", "-P", native], stderr=subprocess.PIPE, text=True)
+        except (OSError, subprocess.CalledProcessError):
+            continue  # Some host nm implementations cannot read Android ELF libraries.
+        exports = set()
+        for line in symbols.splitlines():
+            if line.startswith(JNI_PREFIX):
+                name, kind, *_ = line.split()
+                assert kind in ("T", "W"), f"{native.parent.name}: {name} is not a function"
+                exports.add(name[len(JNI_PREFIX):])
+        assert exports == expected, (f"{native.parent.name}: NativeBridge exports differ, "
+                                     f"missing={sorted(expected - exports)}, extra={sorted(exports - expected)}")
+        return True
+    return False
+
 
 root = pathlib.Path(__file__).resolve().parent.parent
 apk = root / "dist/JingyuCast-2.2.0-alpha2.apk"
@@ -59,8 +96,9 @@ with zipfile.ZipFile(apk) as bundle:
         assert test not in dex, test
     assert not any(name.endswith(('.pem', '.jks', '.p12')) for name in bundle.namelist())
     bridge = (root/"app/src/main/kotlin/io/github/jqssun/airplay/bridge/NativeBridge.kt").read_text()
-    methods = re.findall(r"external fun (\w+)\(", bridge)
-    assert len(methods)>15
+    methods = set(re.findall(r"^\s*external\s+fun\s+(\w+)\s*\(", bridge, re.MULTILINE))
+    assert len(methods) > 15
+    assert {"nativeSetDisplaySize", "nativeSetPlist", "nativeSetH265Enabled"} <= methods
     abis = {"arm64-v8a": 183, "armeabi-v7a": 40, "x86_64": 62}
     receiver_libs = ("libairplay_native.so", "libcrypto.so", "liboboe.so", "libc++_shared.so")
     # AndroidX also ships one graphics path library per ABI through Gradle.
@@ -77,8 +115,12 @@ with zipfile.ZipFile(apk) as bundle:
         native = bundle.read(f"lib/{arch}/libairplay_native.so")
         for method in methods:
             assert method.encode() in dex, method
-            symbol = f"Java_io_github_jqssun_airplay_bridge_NativeBridge_{method}"
+            symbol = JNI_PREFIX + method
             assert symbol.encode()+b'\0' in native, symbol
-        print(arch, "library integrity and",len(methods),"JNI entry points OK")
+        if verify_exports(root/"app/src/main/jniLibs"/arch/"libairplay_native.so", methods):
+            print(arch, "library integrity and", len(methods), "NativeBridge exports match Kotlin")
+        else:
+            print(arch, "library integrity and JNI strings OK. SKIP export comparison, "
+                  "install ELF-compatible nm or add Android NDK llvm-nm to PATH.")
 assert (root/"dist/SHA256SUMS").read_text().startswith(hashlib.sha256(apk.read_bytes()).hexdigest())
 print("APK verified",apk.stat().st_size,"bytes")
