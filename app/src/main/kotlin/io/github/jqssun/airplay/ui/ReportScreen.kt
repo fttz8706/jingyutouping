@@ -57,7 +57,8 @@ internal fun ReportDetails(report: CastReport) = with(report) {
             Metric("因缓冲停滞重试 $stalls 次    ·    重试后恢复 $resumed 次")
         } else if (audioSampled) Metric("音频缓冲不足 $underruns 次    ·    音频解码异常 $audioErrors 次")
         else Metric("音频统计暂不可用")
-        Metric("电视网络中断 $losses 次    ·    恢复 $restored 次")
+        Metric(quality.linkSummary)
+        quality.waitSummary?.let { Metric(it) }
         if (peakHeap != null) {
             Metric("应用堆峰值 $peakHeap MiB    ·    电视最低可用 ${minAvailable?.let { "$it MiB" } ?: "未知"}")
         } else Metric("暂无资源采样")

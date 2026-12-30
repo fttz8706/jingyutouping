@@ -144,4 +144,37 @@ class PerformanceTrendTvTest {
             dialogText("暂无趋势数据").assertIsDisplayed()
         }
     }
+
+    @Test fun networkAndPlaybackRecoverIndependentlyInLiveAndSavedReports() {
+        val video = CastSession(CastMode.VIDEO, now)
+        val live = mutableStateOf(true)
+        diagnostics.network(true)
+        diagnostics.transition(video, 1L)
+        diagnostics.video(video, waiting = false, playing = true)
+        diagnostics.network(false)
+        diagnostics.video(video, waiting = true, playing = false)
+        now += 500
+        onTv({
+            if (live.value) CastActions(video, "电视", {}, {}, {}) { diagnostics.current(video) }
+            else ReportScreen(diagnostics.recent(), {}) {}
+        }) {
+            click("实时投屏报告")
+            compose.onNodeWithText("电视默认网络已中断").assertIsDisplayed()
+            compose.runOnIdle {
+                diagnostics.network(true)
+                now += 4000
+            }
+            compose.mainClock.advanceTimeBy(2100L)
+            compose.onNodeWithText("直投持续缓冲", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("网络中断 1 次，恢复 1 次", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("持续缓冲 1 次，恢复播放 0 次", substring = true).assertIsDisplayed()
+            compose.runOnIdle {
+                diagnostics.video(video, waiting = false, playing = true)
+                diagnostics.transition(null, 1L)
+                live.value = false
+            }
+            compose.onNodeWithText("持续缓冲 1 次，恢复播放 1 次", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("缓冲原因未知", substring = true).assertIsDisplayed()
+        }
+    }
 }

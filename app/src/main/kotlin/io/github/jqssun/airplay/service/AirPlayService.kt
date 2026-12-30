@@ -981,6 +981,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         nsdManager = null
         discovery.value = Discovery()
         control.end()
+        diagnostics.resetNetwork()
         streamEpoch = Any()
         videoRenderer.release()
         airPlayVideoPlayer.stop()

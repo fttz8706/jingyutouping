@@ -63,6 +63,7 @@ internal fun CastReport.summary(): String = buildString {
     }
     if (mode == CastMode.VIDEO) appendLine("等待 $bufferMs 毫秒，重试 $retries 次，恢复 $resumed 次")
     if (audioSampled) appendLine("声音缓冲不足 $underruns 次，解码异常 $audioErrors 次")
-    appendLine("网络中断 $losses 次，恢复 $restored 次")
+    appendLine(quality.linkSummary)
+    quality.waitSummary?.let { appendLine(it) }
     append(advice)
 }

@@ -69,7 +69,7 @@ class AirPlayVideoPlayer(private val context: Context) {
     var onTitle: ((String?) -> Unit)? = null
     var onEnded: ((CastSession, Failure?) -> Unit)? = null
     var onRetry: ((CastSession, Failure) -> Unit)? = null
-    var onBuffering: ((CastSession, Boolean, Boolean) -> Unit)? = null
+    var onBuffering: ((session: CastSession, waiting: Boolean, playing: Boolean, interrupted: Boolean) -> Unit)? = null
 
     private val _reportTick = object : Runnable {
         override fun run() {
@@ -161,7 +161,7 @@ class AirPlayVideoPlayer(private val context: Context) {
             if (p !== player || current != generation.get()) return
             // Report timeline changes immediately so the sender can release a held HLS /play.
             if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
-                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_IS_PLAYING_CHANGED,
                     Player.EVENT_PLAYBACK_PARAMETERS_CHANGED, Player.EVENT_SKIP_SILENCE_ENABLED_CHANGED,
                     Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) {
                 _reportPlaybackInfo()
@@ -214,12 +214,19 @@ class AirPlayVideoPlayer(private val context: Context) {
     }
 
     fun scrub(positionSeconds: Float) = command { p ->
-        videoPositionMs(positionSeconds)?.let { p.seekTo(boundedPositionMs(it, p.duration)) }
+        videoPositionMs(positionSeconds)?.let { seek(p, boundedPositionMs(it, p.duration)) }
+    }
+
+    private fun seek(p: ExoPlayer, position: Long) {
+        // Mark the interruption before seekTo can synchronously report BUFFERING.
+        owner?.let { onBuffering?.invoke(it, false, false, true) }
+        p.seekTo(position)
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun setScrubbing(enabled: Boolean) = command { p ->
         scrubbing = enabled
+        if (enabled) owner?.let { onBuffering?.invoke(it, false, false, true) }
         bufferWatch.reset()
         p.isScrubbingModeEnabled = enabled
         scheduleReport(p)
@@ -256,7 +263,7 @@ class AirPlayVideoPlayer(private val context: Context) {
     }
 
     fun seekBy(deltaMs: Long) = command { p ->
-        p.seekTo(p.tvPositionMs(offsetMs = deltaMs))
+        seek(p, p.tvPositionMs(offsetMs = deltaMs))
     }
 
     fun setSurface(surface: Surface) = mainHandler.post {
@@ -306,8 +313,9 @@ class AirPlayVideoPlayer(private val context: Context) {
         if (current != generation.get()) return
         recovery?.playing(SystemClock.elapsedRealtime(), p.isPlaying)
         val retry = recovery?.indicator ?: 0
-        owner?.let { onBuffering?.invoke(it, p.playWhenReady && !scrubbing &&
-            (retry > 0 || p.playbackState == Player.STATE_BUFFERING), p.isPlaying) }
+        val interrupted = scrubbing || p.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        owner?.let { onBuffering?.invoke(it, p.playWhenReady && !interrupted &&
+            (retry > 0 || p.playbackState == Player.STATE_BUFFERING), p.isPlaying, interrupted) }
         val durationMs = p.duration
         val position = p.tvPositionMs(durationMs) / 1000f
         // 0 = live/unknown (TIME_UNSET); a real value only exists for vod

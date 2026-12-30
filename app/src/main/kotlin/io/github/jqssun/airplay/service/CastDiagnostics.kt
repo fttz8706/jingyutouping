@@ -42,11 +42,14 @@ internal data class CastReport(
     val end: CastEnd? = null, val failure: Failure? = null,
     val mirror: MirrorCounts = MirrorCounts(), val underruns: Long = 0, val audioErrors: Long = 0,
     val audioSampled: Boolean = false, val bufferMs: Long = 0, val retries: Int = 0,
-    val stalls: Int = 0, val resumed: Int = 0, val losses: Int = 0, val restored: Int = 0,
+    val stalls: Int = 0, val resumed: Int = 0, val quality: NetworkQuality = NetworkQuality(),
     val peakHeap: Long? = null, val minAvailable: Long? = null,
     val memoryWarning: Boolean = false, val heatWarning: Boolean = false,
     val trend: PerformanceTrend = PerformanceTrend()
 ) {
+    val losses get() = quality.losses
+    val restored get() = quality.restored
+
     // Only make a statement about stages for which this stream actually has a clock.
     private val waitingForDecode get() = mode == CastMode.MIRROR && durationMs >= 2000 &&
         mirror.firstInput != null && mirror.firstDecoded == null && mirror.output == 0L
@@ -63,7 +66,9 @@ internal data class CastReport(
             Failure.OTHER -> "视频播放异常"
         }
         end == CastEnd.RESET -> "镜像连接重置"
-        losses > 0 -> if (losses == restored) "电视网络曾中断并恢复" else "电视网络曾中断"
+        quality.offlineMs != null -> if (end == null) "电视默认网络已中断" else "结束时电视网络未恢复"
+        end == null && quality.currentWait != null -> quality.currentWait
+        losses > 0 -> "电视网络曾中断并恢复"
         mirror.errors > 0 -> "镜像解码异常"
         waitingForDecode -> "已收到画面数据，未记录到解码输出"
         waitingForWindow -> "已解码，未记录到窗口提交"
@@ -73,6 +78,8 @@ internal data class CastReport(
         mirror.input >= 20 && mirror.drops >= 2 && mirror.drops * 100 >= mirror.input * 3 -> "镜像丢帧偏多"
         mirror.input >= 20 && mirror.skipped >= 3 && mirror.skipped * 100 >= mirror.input * 5 -> "镜像积压偏多"
         audioErrors > 0 || underruns >= 3 -> "音频缓冲或解码异常"
+        quality.sustainedWaits > 0 -> "直投曾持续缓冲"
+        quality.briefWaits > 0 -> "直投曾短暂缓冲"
         else -> null
     }
 
@@ -83,10 +90,12 @@ internal data class CastReport(
         mirror.errors > 0 || waitingForDecode -> "结束当前连接后，试用一次 720p 兼容模式，再从发送端重新连接。"
         waitingForWindow -> "遮挡或离开应用时可能没有显示窗口。请回到镜屿，解除遮挡，再用普通桌面画面对比。"
         memoryWarning || heatWarning -> "关闭闲置应用，检查电视散热，必要时降低镜像画质。"
+        quality.briefWaits + quality.sustainedWaits > 0 ->
+            "缓冲原因未知。若反复发生，可用「连接诊断」测试局域网，再检查片源是否可正常播放。"
         losses > 0 || retries > 0 -> "若仍有卡顿，用「连接诊断」测试局域网，再检查片源是否可正常播放。"
         issue != null -> if (mode == CastMode.MIRROR) "建议先试用省带宽，或将电视接入有线网络。"
             else "检查局域网连接和音频输出设备。"
-        end == CastEnd.DISCONNECTED -> "接收端无法区分主动断开和链路中断。如需继续，请从发送端重新选择电视。"
+        end == CastEnd.DISCONNECTED -> "断开原因未知。接收端无法区分主动断开和链路中断。"
         mode == CastMode.MIRROR -> "桌面静止时可能没有新画面。追帧是主动跳过已解码的旧画面。"
         mode == CastMode.MUSIC && !audioSampled -> "尚未取得音频统计。"
         else -> "统计来自电视接收端。短暂缓冲和手动暂停都可能影响播放体验。"
@@ -95,20 +104,20 @@ internal data class CastReport(
 
 /** Short synchronized operations only. Native callbacks can finish a stream before the UI ever sees it. */
 internal class CastDiagnostics(private val now: () -> Long, private val wall: () -> Long) {
-    private class Running(val owner: CastSession, val connection: Long, var data: CastReport) {
+    private class Running(val owner: CastSession, val connection: Long, var data: CastReport, online: Boolean?) {
+        val quality = QualityMonitor(online)
         var bufferingSince: Long? = null
         var paused: Boolean? = null
         var window: TrendWindow? = TrendWindow()
         var waitingForPlayback = false
         var audio: Pair<Int, Int>? = null
         var requestedEnd: CastEnd? = null
-        var offline = false
 
         fun elapsed(time: Long) = (time - owner.startedMs).coerceAtLeast(0)
         fun buffered(time: Long) = data.bufferMs + (bufferingSince?.let { (time - it).coerceAtLeast(0) } ?: 0)
         fun snapshot(time: Long): CastReport {
             val duration = elapsed(time)
-            return data.copy(durationMs = duration, bufferMs = buffered(time),
+            return data.copy(durationMs = duration, bufferMs = buffered(time), quality = quality.snapshot(time),
                 trend = window?.snapshot(duration) ?: PerformanceTrend())
         }
     }
@@ -138,7 +147,7 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
             }
             history = listOf(ended) + history.take(4)
         }
-        active = next?.let { Running(it, connection, CastReport(++sequence, it.mode, wall())) }
+        active = next?.let { Running(it, connection, CastReport(++sequence, it.mode, wall()), online) }
     }
 
     @Synchronized fun ending(session: CastSession?, reason: CastEnd, failure: Failure? = null) {
@@ -157,18 +166,12 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
         history = listOf(last.copy(end = CastEnd.RESET)) + history.drop(1)
     }
 
-    @Synchronized fun network(connected: Boolean) {
-        val wasOnline = online
+    @Synchronized fun network(connected: Boolean, changed: Boolean = false) {
         online = connected
-        val run = active ?: return
-        if (wasOnline == true && !connected) {
-            run.offline = true
-            run.data = run.data.copy(losses = run.data.losses + 1)
-        } else if (connected && run.offline) {
-            run.offline = false
-            run.data = run.data.copy(restored = run.data.restored + 1)
-        }
+        active?.quality?.network(now(), connected, changed)
     }
+
+    @Synchronized fun resetNetwork() { online = null }
 
     @Synchronized fun sample(session: CastSession, counts: MirrorCounts?, underruns: Int?, errors: Int?,
                              audioBufferMs: Int? = null, pictureBufferMs: Int? = null, renderer: Long = 0L) {
@@ -215,12 +218,15 @@ internal class CastDiagnostics(private val now: () -> Long, private val wall: ()
             stalls = run.data.stalls + if (cause == Failure.STALLED) 1 else 0)
     }
 
-    @Synchronized fun video(session: CastSession, waiting: Boolean, playing: Boolean) {
+    @Synchronized fun video(session: CastSession, waiting: Boolean, playing: Boolean, interrupted: Boolean = false) {
         val run = matching(session) ?: return
+        if (session.mode != CastMode.VIDEO) return
+        val time = now()
+        run.quality.video(time, waiting, playing, interrupted)
         run.paused = !waiting && !playing
-        if (waiting && run.bufferingSince == null) run.bufferingSince = now()
+        if (waiting && run.bufferingSince == null) run.bufferingSince = time
         if (!waiting && run.bufferingSince != null) {
-            run.data = run.data.copy(bufferMs = run.buffered(now()))
+            run.data = run.data.copy(bufferMs = run.buffered(time))
             run.bufferingSince = null
         }
         if (playing && run.waitingForPlayback) {

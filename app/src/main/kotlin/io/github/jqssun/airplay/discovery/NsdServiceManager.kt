@@ -17,7 +17,11 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import java.net.Inet4Address
 
-class NsdServiceManager(private val ctx: Context, link: (Boolean) -> Unit = {}, report: (Discovery) -> Unit) {
+class NsdServiceManager(
+    private val ctx: Context,
+    link: (online: Boolean, switched: Boolean) -> Unit = { _, _ -> },
+    report: (Discovery) -> Unit
+) {
     private val main = Handler(Looper.getMainLooper())
     private val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -25,8 +29,8 @@ class NsdServiceManager(private val ctx: Context, link: (Boolean) -> Unit = {}, 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var records = emptyList<MdnsService>()
     private var released = false
-    private val recovery = LinkRecovery(::currentLink, ::schedule) { online ->
-        link(online)
+    private val recovery = LinkRecovery(::currentLink, ::schedule) { online, switched ->
+        link(online, switched)
         publications.replace(if (online) records else emptyList())
     }
 

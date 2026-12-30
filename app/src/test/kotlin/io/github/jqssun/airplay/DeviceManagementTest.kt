@@ -78,6 +78,7 @@ class DeviceManagementTest {
 
     private class Network(var address: String? = null) {
         val events = mutableListOf<Boolean>()
+        var switches = 0
         var pending: (() -> Unit)? = null
         var delay = 0L
         val link = LinkRecovery({ address }, { ms, task ->
@@ -86,7 +87,13 @@ class DeviceManagementTest {
             delay = ms
             val cancel: () -> Unit = { pending = null }
             cancel
-        }, events::add)
+        }) { online, switched ->
+            events.add(online)
+            if (switched) {
+                assertTrue(online)
+                switches++
+            }
+        }
 
         fun run() {
             val task = pending!!
@@ -117,6 +124,61 @@ class DeviceManagementTest {
         repeat(100) { net.link.changed() }
         net.run()
         assertEquals(listOf(true, true), net.events)
+        assertEquals(0, net.switches)
+        assertNull(net.pending)
+    }
+
+    @Test fun seamlessHandoverDoesNotPublishAnOutageInEitherCallbackOrder() {
+        for (availableFirst in listOf(true, false)) {
+            val net = Network("1/10.0.0.1")
+            net.link.start()
+            net.address = "2/10.0.0.1"
+            if (availableFirst) net.link.changed()
+            net.link.lost("1")
+            if (!availableFirst) net.link.changed()
+            net.run()
+            net.link.lost("1")
+            assertEquals(listOf(true, true), net.events)
+            assertEquals(1, net.switches)
+            assertNull(net.pending)
+        }
+    }
+
+    @Test fun newAddressIsOneChangeEvenWithForcedRefreshAndLateLoss() {
+        val net = Network("1/10.0.0.1")
+        net.link.start()
+        net.address = "1/10.0.0.2"
+        net.link.changed(force = true)
+        net.link.changed()
+        net.run()
+        assertEquals(1, net.switches)
+        net.address = "2/10.0.0.3"
+        net.link.changed()
+        net.run()
+        net.link.lost("1")
+        net.link.changed(force = true)
+        net.run()
+        assertEquals(listOf(true, true, true, true), net.events)
+        assertEquals(2, net.switches)
+        net.link.release()
+        net.address = "3/10.0.0.4"
+        net.link.lost("2")
+        assertEquals(2, net.switches)
+        assertNull(net.pending)
+    }
+
+    @Test fun briefOutageWithNoDefaultStillReportsOneLossAndRecovery() {
+        val net = Network("1/10.0.0.1")
+        net.link.start()
+        net.address = null
+        net.link.lost("1")
+        net.link.lost("1")
+        assertEquals(listOf(true, false), net.events)
+        net.address = "2/10.0.0.2"
+        net.link.changed()
+        net.run()
+        assertEquals(listOf(true, false, true), net.events)
+        assertEquals(0, net.switches)
         assertNull(net.pending)
     }
 
@@ -139,6 +201,7 @@ class DeviceManagementTest {
         net.link.lost("2")
         assertNull(net.pending)
         assertEquals(3, net.events.size)
+        assertEquals(0, net.switches)
     }
 
     @Test fun diagnosisLimitsSamplesAndRevokesTheEndpointBeforeTheSocketCloses() {
