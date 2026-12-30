@@ -2,6 +2,8 @@
 
 当前试用包为 **2.2.0-alpha2**，包含日常使用的全部 10 项首版功能。请安装 `JingyuCast-2.2.0-alpha2.apk`，版本码 16。见[升级与试用清单](docs/daily-use-verification.md)和[开发进度](todo.md#日常使用)。尚未发布 GitHub Release。
 
+**2.3 预研**　[镜像音画测量](docs/mirror-sync-study.md)可在电脑上离线分析同步样片的录像。2.2 试用包仍使用遥控器手动微调，未启用自动补偿。
+
 [2.1 家庭播放指南](docs/JingyuCast-Home.pdf) · [网页版指南](docs/home-experience.html) · [验证记录与真机清单](docs/home-experience-verification.md)
 
 [2.0 使用指南](docs/JingyuCast-Optimization.pdf) · [电视首页预览](docs/tv-home.png) · [2.0 性能对比与验证](docs/optimization-verification.md)

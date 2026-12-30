@@ -1,10 +1,12 @@
 # 镜屿投屏开发交接与待办
 
-**更新于 2026-12-30 · 2.2 日常使用 · 本地试用包 2.2.0-alpha2 · Android TV 接收端**
+**更新于 2026-12-30 · 2.3 投屏与电视体验预研 · 试用基线 2.2.0-alpha2 · Android TV 接收端**
 
 [接手顺序](#接手顺序) · [已开发功能](#已开发功能) · [验收与阻塞](#验收与阻塞) · [后续开发清单](#后续开发清单) · [代码入口](#代码入口) · [构建与回归](#构建与回归) · [更新交接记录](#更新交接记录)
 
 ## 接手顺序
+
+**当前分支为 `feature/2.3-cast-experience`**，从 2.2 的 `2d3ad9c` 切出。N11 已有[外录测量工具与实验步骤](docs/mirror-sync-study.md)，需要电视和发送端的数据才可判断自动补偿是否可行。手调行为保持不变。
 
 **2.2 开发分支为 `feature/2.2-daily-use`**，从本地 `feature/2.1-home-experience` 的 `b54e4c3` 切出，保留 2.1 的交接清单。
 
@@ -15,7 +17,7 @@
 | 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
-| 后续增量 | **0/38 已完成**，11 项待开发、10 项待扩展、7 项待预研、10 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。见[交接日志](#交接日志) |
+| 后续增量 | **0/38 已完成**，11 项待开发、10 项待扩展、6 项待预研、11 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。N11 等待真实外录，尚未实现自动校准。见[交接日志](#交接日志) |
 | 发布 | [2.2 预览 2](docs/daily-use-verification.md) 的 APK 和源码包已在本地校验 | 未合并到 `main`，未发布 GitHub Release，实际覆盖升级待真机验证 |
 
 1. 先看 [2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
@@ -27,12 +29,13 @@ git fetch --no-tags origin
 git log -1 --oneline HEAD
 git merge-base --is-ancestor b54e4c3 HEAD
 git merge-base --is-ancestor origin/feature/2.1-home-experience HEAD
-git rev-list --left-right --count HEAD...origin/feature/2.2-daily-use
+git merge-base --is-ancestor 2d3ad9c HEAD
+git rev-list --left-right --count HEAD...origin/feature/2.3-cast-experience
 ```
 
-3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。两个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
-4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。后续开发从 2.3 的 N11 镜像自动音画校准预研接手。
-5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 分支已推送，尚未发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
+3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。三个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。2.3 先补 N11 外录对照，暂无设备可从 N12 镜像实时画质保护的参数调查接手。
+5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 预览 2 已在本地打包，尚未对外发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
 
@@ -121,12 +124,12 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | 建议版本 | 候选范围 | 待开发 | 待扩展 | 待预研 | 待真机 | 已完成 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 2.2 | [日常使用](#日常使用) N01–N10 | 0 | 0 | 0 | 10 | 0/10 |
-| 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 2 | 0 | 0/8 |
+| 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 1 | 5 | 1 | 1 | 0/8 |
 | 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 5 | 1 | 0 | 0 | 0/6 |
 | 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0 | 0/6 |
 | 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0 | 0/6 |
 | 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0 | 0/2 |
-| 合计 | 6 个候选版本 | 11 | 10 | 7 | 10 | **0/38** |
+| 合计 | 6 个候选版本 | 11 | 10 | 6 | 11 | **0/38** |
 
 - **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。预研做完只记录结论。
 - **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
@@ -192,8 +195,9 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 
 从 [AirPlayService.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt)、[MirrorQuality.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/MirrorQuality.kt)、[MirrorTiming.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/MirrorTiming.kt)、[CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[MainActivity.kt](app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt) 和 [Harbor.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/Harbor.kt) 进入。先保留同机旧版基线，再测延迟、掉帧、内存、发热与功耗。
 
-- [ ] **N11 镜像自动音画校准** · `待预研` · P3\
+- [ ] **N11 镜像自动音画校准** · `待真机` · P3\
   先用同步样片和外部观测比较实际误差与应用能取到的时序。缓冲量不能直接当作音画误差。若估计可靠，再做可取消的建议或校准，保留手调和一键还原，换设备归零。
+  - 2026-12-30 · Codex · `feature/2.3-cast-experience` · 已添加[外录测量与对照步骤](docs/mirror-sync-study.md)。本次仅测量，自动补偿仍待评估。用 Redmi 对照本地播放和镜像，记录不同手调档位的偏差、缓冲与丢帧，换发送端后重新测量。
 - [ ] **N12 镜像实时画质保护** · `待预研` · P2\
   已有会话内追帧及断开后调档。先列出无需重连能改变的解码、渲染参数，单独验证发送端协商限制。同片弱网对比卡顿、延迟和恢复，避免来回振荡，若无法稳定改善，保留原策略。
 - [ ] **N13 投屏性能趋势图** · `待扩展` · P2\
@@ -278,6 +282,7 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | 首页、导航、焦点、权限 | [MainScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt)、[Harbor.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/Harbor.kt)、[TvFocus.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/TvFocus.kt)、[Permissions.kt](app/src/main/kotlin/io/github/jqssun/airplay/Permissions.kt) | [TvSmokeTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/TvSmokeTest.kt)、[HomeTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/HomeTvTest.kt)，用方向键走完，检查返回焦点 |
 | 接收服务、免打扰、后台 | [MainActivity.kt](app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt)、[MainViewModel.kt](app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt)、[AirPlayService.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt)、[CastControl.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastControl.kt) | [DeviceManagementTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/DeviceManagementTest.kt)、[ReceiverObserverTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/ReceiverObserverTest.kt)、[LocalExperienceTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LocalExperienceTest.kt) |
 | 镜像、音乐、AirPlay 直投 | [VideoPipeline.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt)、[VideoRenderer.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt)、[FirstFrames.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/FirstFrames.kt)、[MusicSleepTimer.kt](app/src/main/kotlin/io/github/jqssun/airplay/audio/MusicSleepTimer.kt)、[AirPlayVideoPlayer.kt](app/src/main/kotlin/io/github/jqssun/airplay/renderer/AirPlayVideoPlayer.kt) | [MirrorStabilityTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MirrorStabilityTest.kt)、[MusicSleepTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/MusicSleepTest.kt)、[StabilityTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/StabilityTest.kt)、[mirror.sh](tests/mirror.sh) |
+| N11 镜像音画校准预研 | [离线测量工具](tools/mirror_sync.py)、[实验步骤](docs/mirror-sync-study.md) | [测试代码](tests/test_mirror_sync.py)，覆盖已知偏移和异常测量。需要真实镜像录像验证 |
 | 报告和网络诊断 | [CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[LocalChecks.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/LocalChecks.kt)、[LinkProbe.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/LinkProbe.kt)、[OneTimeReport.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/OneTimeReport.kt)、[diagnostics.html](app/src/main/assets/diagnostics.html)、[report.html](app/src/main/assets/report.html) | [CastDiagnosticsTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/CastDiagnosticsTest.kt)、[diagnostics.sh](tests/diagnostics.sh)、[tools.sh](tests/tools.sh) |
 | 记住 Mac 登录 | [LoginOptions.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LoginOptions.kt)、[LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[LoginVault.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LoginVault.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt) | [LoginVaultTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LoginVaultTest.kt)、[SavedLoginStoreTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginStoreTest.kt)、[SavedLoginSmbTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginSmbTest.kt)、[SavedLoginTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginTvTest.kt) |
 | 跨目录继续观看 | [LibraryShelves.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryShelves.kt)、[LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[FavoriteHistory.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/FavoriteHistory.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt) | [FavoriteHistoryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryTest.kt)、[FavoriteHistoryLoopbackTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryLoopbackTest.kt)、[FavoriteHistoryTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryTvTest.kt)、[TvSmokeTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/TvSmokeTest.kt) |
@@ -441,6 +446,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | 2026-12-30 | 2.2 · N02 · Codex | `feature/2.2-daily-use` 已推送，代码 [`4d56bb5`](https://github.com/fttz8706/jingyutouping/commit/4d56bb59e62bb14871ce41fb06088cf82f3c2638)。定向回归 84 项通过，含新增进度查询 7 项、SMB 回环 1 项、电视交互 7 项 | 在 Redmi 核对跨目录播放、字幕与撤权。下一项为 N01 记住 Mac 登录凭据，先验证设备身份识别，无法确认时保留手动登录 |
 | 2026-12-30 | 2.2 · N01 · Codex | `feature/2.2-daily-use` 已推送，代码 [`ee7bd07`](https://github.com/fttz8706/jingyutouping/commit/ee7bd079ac26d7a38fc68f60e42616916a9b3838)。定向回归 105 项通过，其中新增 21 项，覆盖密文存取、收藏撤销、SMB 认证前检查和电视交互 | 2.2 的 N01–N10 均待真机。先打包含全部改动的试用包，验证 Redmi 重启、真实密钥、改密与同名 Mac，按 N10 对照表核对唤醒效果 |
 | 2026-12-30 | 2.2 · 预览 2 · Codex | [`e6275a7`](https://github.com/fttz8706/jingyutouping/commit/e6275a725ac177fe7a5ece1ca0ecd18531c8e6b3) 已推送，Release 构建、签名、对齐、包内容检查、镜像模拟和 DLNA 回环通过。[试用包及清单](docs/daily-use-verification.md) | 覆盖安装和 N01–N10 待真机。2.3 先做 N11 音画校准预研 |
+| 2026-12-30 | 2.3 · N11 · Codex | Python 3.12、PyAV 16.1.0 和 NumPy 2.2.6 运行 [10 项测试](tests/test_mirror_sync.py)通过。源片 10 次标记的中位差为 0 毫秒。单独推迟音轨 80 毫秒、视频轨 60 毫秒，识别方向和数值符合预期 | 仅有文件级数据。未接入自动补偿，按[同机对照](docs/mirror-sync-study.md#同机对照)补实测 |
 
 N04 使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 11 个测试类（不含后加的 EpisodeTimelineTest）。本地输出为 `build/n04/verified-tests.log`。
 
