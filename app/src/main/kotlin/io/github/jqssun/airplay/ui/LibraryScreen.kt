@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,6 +23,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -337,18 +341,87 @@ internal fun LibraryBrowser(
         suggested = withContext(Dispatchers.Default) { store.suggested(folder, account, catalog, queue) }
     }
     val entries = if (queueOnly) queue.entries else catalog.items
-    val index = remember(catalog, selection) { entries.indexOfFirst { it.name == selection }.coerceAtLeast(0) }
+    var searching by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
+    var directoryIndex by remember(catalog, selection, queueOnly) {
+        mutableIntStateOf(entries.indexOfFirst { it.name == selection }.coerceAtLeast(0))
+    }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) {
         if (notice != null) { delay(2200); notice = null }
     }
-    val scroll = rememberLazyListState(index)
-    LaunchedEffect(catalog) { target.requestFocusUntilLanded() }
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(34.dp)) {
-        Column(Modifier.width(250.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    val scroll = rememberLazyListState(directoryIndex)
+    @Composable
+    fun rows(entries: List<Entry>, scroll: LazyListState, target: FocusRequester, index: Int) {
+        LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(entries) { i, item ->
+                val (saved, finished) = remember(item, folder, account) {
+                    if (item.directory) 0L to false else {
+                        val id = item.identity(folder, account)
+                        store.point(id) to store.finished(id)
+                    }
+                }
+                CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
+                    Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
+                        .onFocusChanged { if (!searching && !queueOnly && it.isFocused) directoryIndex = i }
+                        .onPreviewKeyEvent { event ->
+                            if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                                val updated = if (arranging) queue.move(item, entries.lastIndex) else queue.toggle(item)
+                                if (arranging) {
+                                    notice = "已移到最后"
+                                    onQueue(updated)
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (updated == queue) notice = "队列已满，最多 100 部"
+                                else {
+                                    notice = if (item in updated.entries) "已加入队列" else "已移出队列"
+                                    onQueue(updated)
+                                }
+                            }
+                            true
+                        },
+                    trailing = queue.entries.indexOf(item).takeIf { it >= 0 }?.let { "队列 ${it + 1}" },
+                    detail = when {
+                        item.directory -> "文件夹"
+                        item == suggested -> "推荐下一集" + if (saved > 0) "    ·    ${clockTime(saved)}" else ""
+                        finished -> "已看完"
+                        saved > 0 -> "继续观看    ${clockTime(saved)}"
+                        else -> "${item.extension.uppercase()}    ·    ${(item.size / 1048576).coerceAtLeast(1)} MB"
+                    }) {
+                    if (arranging) {
+                        onQueue(queue.move(item, 0))
+                        notice = "已移到最前"
+                    } else onOpen(item)
+                }
+            }
+        }
+    }
+    fun search(enabled: Boolean) {
+        notice = null
+        searching = enabled
+    }
+    if (searching) {
+        MovieSearchPanel(catalog, notice, { search(false) }) { matches, first ->
+            rows(matches, rememberLazyListState(), first, 0)
+        }
+        return
+    }
+    // A result may have a different position from its original row. Restore the directory cursor.
+    val index = remember(catalog, selection) { directoryIndex }
+    LaunchedEffect(catalog, selection) { target.requestFocusUntilLanded() }
+    Row(Modifier.fillMaxSize().onPreviewKeyEvent {
+        if (queueOnly || it.key != Key.Search) false
+        else {
+            if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) search(true)
+            true
+        }
+    }, horizontalArrangement = Arrangement.spacedBy(34.dp)) {
+        Column(Modifier.width(250.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("家庭媒体库", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
             Text(folder.host, color = Mist, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
+            if (!queueOnly) CastButton("搜索影片", Icons.Rounded.Search, Modifier.fillMaxWidth()) { search(true) }
             if (!queueOnly) CastButton("继续观看", Icons.Rounded.PlayArrow,
                 Modifier.fillMaxWidth(), onClick = onRecent)
             CastButton(if (queueOnly) "返回影片目录" else "播放队列  ·  ${queue.entries.size}",
@@ -386,48 +459,7 @@ internal fun LibraryBrowser(
                 Spacer(Modifier.height(72.dp))
                 Note("此目录没有可播放的影片。可浏览 MP4、M4V、MOV、MKV 和 WebM 文件。")
             }
-            LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(entries) { i, item ->
-                    val (saved, finished) = remember(item, folder, account) {
-                        if (item.directory) 0L to false else {
-                            val id = item.identity(folder, account)
-                            store.point(id) to store.finished(id)
-                        }
-                    }
-                    CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
-                        Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
-                            .onPreviewKeyEvent { event ->
-                                if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
-                                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                                    val updated = if (arranging) queue.move(item, entries.lastIndex) else queue.toggle(item)
-                                    if (arranging) {
-                                        notice = "已移到最后"
-                                        onQueue(updated)
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    if (updated == queue) notice = "队列已满，最多 100 部"
-                                    else {
-                                        notice = if (item in updated.entries) "已加入队列" else "已移出队列"
-                                        onQueue(updated)
-                                    }
-                                }
-                                true
-                            },
-                        trailing = queue.entries.indexOf(item).takeIf { it >= 0 }?.let { "队列 ${it + 1}" },
-                        detail = when {
-                            item.directory -> "文件夹"
-                            item == suggested -> "推荐下一集" + if (saved > 0) "    ·    ${clockTime(saved)}" else ""
-                            finished -> "已看完"
-                            saved > 0 -> "继续观看    ${clockTime(saved)}"
-                            else -> "${item.extension.uppercase()}    ·    ${(item.size / 1048576).coerceAtLeast(1)} MB"
-                        }) {
-                        if (arranging) {
-                            onQueue(queue.move(item, 0))
-                            notice = "已移到最前"
-                        } else onOpen(item)
-                    }
-                }
-            }
+            rows(entries, scroll, target, index)
         }
     }
 }
