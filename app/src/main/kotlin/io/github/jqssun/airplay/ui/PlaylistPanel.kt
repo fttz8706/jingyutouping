@@ -142,7 +142,7 @@ private fun PlaylistShelf(
                 .thenIf(lists.isEmpty() && queueSize == 0) { focusRequester(first) }, onClick = close)
             Note("片单保存在这台电视上。用同一账号打开本目录就能再次载入。")
         }
-        if (lists.isEmpty()) Note("还没有片单。在影片上按右键加入队列，再来这里保存。")
+        if (lists.isEmpty()) Note("还没有片单。先在列表按右键或在海报墙按菜单键加入队列，再来这里保存。")
         else LazyColumn(Modifier.weight(1f), state = rememberLazyListState(index),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(lists, key = { _, list -> list.name }) { i, list ->

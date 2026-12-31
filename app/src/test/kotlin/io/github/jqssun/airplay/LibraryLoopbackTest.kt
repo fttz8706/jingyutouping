@@ -8,6 +8,71 @@ import java.io.File
 
 /** Opt in with a local, disposable SMB2/3 fixture. Never contact a user's Mac during unit tests. */
 class LibraryLoopbackTest {
+    @Test fun lateDirectoryResultCannotReplaceNewerPosterAuthorization() {
+        val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
+        assumeTrue("No loopback fixture", port != null)
+        val folder = Folder.parse("192.168.1.1", "Share/家庭录像")
+        lateinit var library: SmbLibrary
+        lateinit var newer: Catalog
+        var connections = 0
+        library = SmbLibrary(requireNotNull(System.getenv("JINGYU_FIXTURE_USER")),
+            requireNotNull(System.getenv("JINGYU_FIXTURE_PASSWORD"))) { client, _ ->
+            // Let a second refresh finish before the first even connects, without timers or threads.
+            if (++connections == 1) newer = library.browse(folder)
+            client.connect("127.0.0.1", port!!)
+        }
+        library.use {
+            val older = it.browse(folder)
+            val stale = requireNotNull(older.poster(older.items.first()))
+            val fresh = requireNotNull(newer.poster(newer.items.first()))
+            assertEquals(stale, fresh)
+            assertNotSame(stale, fresh)
+            assertNull(it.posterBytes(folder, stale))
+            assertEquals(2, connections)
+            assertArrayEquals(File("../docs/album-mobile.png").readBytes(), it.posterBytes(folder, fresh))
+        }
+    }
+
+    @Test fun posterReadsAreBoundToTheCurrentListingAndItsLogin() {
+        val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
+        assumeTrue("No loopback fixture", port != null)
+        val root = Folder.parse("192.168.1.1", "Share")
+        val folder = root.child("家庭录像")
+        val expected = File("../docs/album-mobile.png").readBytes()
+        val manual = SmbLibrary(requireNotNull(System.getenv("JINGYU_FIXTURE_USER")),
+            requireNotNull(System.getenv("JINGYU_FIXTURE_PASSWORD"))) {
+            client, _ -> client.connect("127.0.0.1", port!!)
+        }
+        fun cover(catalog: Catalog) = requireNotNull(catalog.poster(catalog.items.first()))
+        val catalog = manual.browse(folder)
+        val image = cover(catalog)
+        val login = manual.use {
+            assertEquals("第2集-poster.png", image.name)
+            assertNull(catalog.poster(catalog.items.last()))
+            assertArrayEquals(expected, it.posterBytes(folder, image))
+            assertNull(it.posterBytes(root, image))
+            assertNull(it.posterBytes(folder, image.copy()))
+            assertNull(it.posterBytes(folder, catalog.items.first()))
+            val refreshed = it.browse(folder)
+            assertNull(it.posterBytes(folder, image))
+            assertArrayEquals(expected, it.posterBytes(folder, cover(refreshed)))
+            requireNotNull(it.snapshotLogin(folder))
+        }
+        assertNull(manual.posterBytes(folder, image))
+        var allowed = true
+        val restored = login.use {
+            SmbLibrary.fromSaved(folder, it, { allowed }) { client, _ -> client.connect("127.0.0.1", port!!) }
+        }
+        restored.use {
+            val current = it.browse(folder)
+            assertNull(it.posterBytes(folder, image))
+            assertArrayEquals(expected, it.posterBytes(folder, cover(current)))
+            allowed = false
+            val error = assertThrows(LibraryFailure::class.java) { it.posterBytes(folder, cover(current)) }
+            assertEquals(LibraryAction.LOGIN, error.action)
+        }
+    }
+
     @Test fun readOnlyListingAndRandomReadsMatchOriginal() {
         val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
         assumeTrue("No loopback fixture", port != null)

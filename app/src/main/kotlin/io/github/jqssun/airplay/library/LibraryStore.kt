@@ -215,6 +215,10 @@ internal class LibraryStore(context: Context, private val vault: LoginVault) {
         private var favoriteRevision = 0L
     }
 
+    var posterView: Boolean
+        get() = settings.getBoolean("poster_view", false)
+        set(value) = settings.edit { putBoolean("poster_view", value) }
+
     var autoplay: Boolean
         get() = settings.getBoolean("autoplay", false)
         set(value) = settings.edit { putBoolean("autoplay", value) }

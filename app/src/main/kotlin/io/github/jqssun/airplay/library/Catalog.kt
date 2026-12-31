@@ -79,6 +79,10 @@ internal fun episodeOrder(a: String, b: String): Int {
 }
 
 internal class Catalog(entries: List<Entry>, val limited: Boolean = false) {
+    private val posters = matchPosters(entries, limited)
+    fun poster(movie: Entry): Entry? = posters[movie]
+    internal fun containsPoster(entry: Entry) = posters.values.any { it === entry }
+
     private val captions = entries.filter { !it.directory && it.extension == "srt" }
     fun sidecar(movie: Entry): Entry? {
         val name = movie.name.substringBeforeLast('.') + ".srt"

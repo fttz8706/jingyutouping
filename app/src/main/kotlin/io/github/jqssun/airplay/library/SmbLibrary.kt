@@ -5,6 +5,7 @@ import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition.FILE_OPEN
+import com.hierynomus.mssmb2.SMB2CreateOptions.FILE_OPEN_REPARSE_POINT
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.transport.TransportException
@@ -15,6 +16,7 @@ import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.share.DiskShare
 import java.io.Closeable
 import java.io.EOFException
+import java.lang.ref.WeakReference
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.UUID
@@ -65,8 +67,12 @@ internal class SmbLibrary private constructor(
     ) : this(account, password.toCharArray(), null, connect)
 
     private class Binding(val host: String, val guid: UUID, val stillAllowed: () -> Boolean)
+    private class Listing(val guid: UUID? = null, catalog: Catalog? = null) {
+        // Refreshing favorites must not pin their catalogs in memory.
+        val catalog = WeakReference(catalog)
+    }
     val usesSavedLogin get() = binding != null
-    private val listed = linkedMapOf<Folder, UUID>()
+    private val listed = linkedMapOf<Folder, Listing>()
     private var closed = false
 
     @Synchronized
@@ -79,7 +85,7 @@ internal class SmbLibrary private constructor(
     @Synchronized
     fun snapshotLogin(folder: Folder): SavedLogin? {
         if (closed || usesSavedLogin) return null
-        val guid = listed[folder] ?: return null
+        val guid = listed[folder]?.guid ?: return null
         return SavedLogin(account, secret.copyOf(), guid)
     }
 
@@ -105,7 +111,7 @@ internal class SmbLibrary private constructor(
         return AuthenticationContext(account, secret, "")
     }
 
-    private fun <T> open(folder: Folder, block: (SMBClient, DiskShare, UUID?) -> T): T {
+    private fun <T> open(folder: Folder, listing: Listing? = null, block: (SMBClient, DiskShare, UUID?) -> T): T {
         checkAccess(folder)
         val client = SMBClient(SmbConfig.builder().withSigningRequired(true)
             .withDfsEnabled(false).withDirectoryLeasingEnabled(false)
@@ -114,6 +120,9 @@ internal class SmbLibrary private constructor(
         try {
             val connection = connect(client, folder.host)
             val guid = connection.connectionContext?.serverGuid?.takeUnless { it == ZERO }
+            if (listing != null && (listing.guid != guid || !isCurrent(folder, listing))) {
+                throw LibraryFailure("请刷新目录后重新读取封面", action = LibraryAction.REFRESH)
+            }
             val auth = login(folder, guid)
             val session = try {
                 connection.authenticate(auth)
@@ -131,15 +140,19 @@ internal class SmbLibrary private constructor(
     }
 
     fun browse(folder: Folder): Catalog {
-        synchronized(this) { listed.remove(folder) }
+        // Invalidate the old listing before I/O. A cancelled favorites scan can finish
+        // after a newer directory request and must never replace its authorization.
+        val pending = Listing()
+        synchronized(this) {
+            if (closed) throw LibraryFailure("请重新连接共享", action = LibraryAction.LOGIN)
+            listed.remove(folder)
+            listed[folder] = pending
+            if (listed.size > LibraryStore.MAX_FOLDERS + 1) listed.remove(listed.keys.first())
+        }
         return open(folder) { client, share, guid ->
             val catalog = client.use { listDirectory(share, folder) }
             synchronized(this) {
-                if (!closed && !usesSavedLogin && guid != null) {
-                    // Retain at most the current listing and one full favorites refresh.
-                    listed[folder] = guid
-                    if (listed.size > LibraryStore.MAX_FOLDERS + 1) listed.remove(listed.keys.first())
-                }
+                if (listed[folder] === pending) listed[folder] = Listing(guid, catalog)
             }
             catalog
         }
@@ -169,33 +182,59 @@ internal class SmbLibrary private constructor(
 
     fun subtitles(folder: Folder, entry: Entry): Subtitles? {
         if (entry.directory || entry.extension != "srt" || entry.size !in 1L..Subtitles.MAX_BYTES.toLong()) return null
+        return Subtitles.parse(readSidecar(folder, entry))
+    }
+
+    @Synchronized
+    private fun isCurrent(folder: Folder, listing: Listing) = listed[folder] === listing
+
+    fun posterBytes(folder: Folder, entry: Entry): ByteArray? {
+        val listing = synchronized(this) { listed[folder] } ?: return null
+        if (listing.catalog.get()?.containsPoster(entry) != true) return null
+        val bytes = readSidecar(folder, entry, listing)
+        checkAccess(folder)
+        return bytes.takeIf { isCurrent(folder, listing) }
+    }
+
+    private fun readSidecar(folder: Folder, entry: Entry, listing: Listing? = null): ByteArray {
         val bytes = ByteArray(entry.size.toInt())
-        openReader(folder, entry).use { source ->
+        openReader(folder, entry, listing).use { source ->
             val chunk = ByteArray(64 * 1024)
             var at = 0
             while (at < bytes.size) {
+                if (listing != null && (Thread.currentThread().isInterrupted || !isCurrent(folder, listing))) {
+                    throw LibraryFailure("封面读取已取消")
+                }
                 val count = source.read(at.toLong(), chunk, minOf(bytes.size - at, chunk.size))
                 chunk.copyInto(bytes, at, 0, count)
                 at += count
             }
         }
-        return Subtitles.parse(bytes)
+        return bytes
     }
 
-    private fun openReader(folder: Folder, entry: Entry): MediaReader = open(folder) { client, share, _ ->
+    private fun openReader(
+        folder: Folder, entry: Entry, listing: Listing? = null
+    ): MediaReader = open(folder, listing) { client, share, _ ->
         val file = share.openFile(entry.remotePath(folder),
             setOf(AccessMask.FILE_READ_DATA, AccessMask.FILE_READ_ATTRIBUTES),
-            null, SMB2ShareAccess.ALL, FILE_OPEN, null)
-        val info = file.fileInformation
-        if (info.standardInformation.endOfFile != entry.size ||
-            info.basicInformation.lastWriteTime.windowsTimeStamp != entry.modified ||
-            info.basicInformation.fileAttributes and HIDDEN != 0L) {
-            throw LibraryFailure("文件已变更，请刷新目录后重新选择", action = LibraryAction.REFRESH)
+            null, SMB2ShareAccess.ALL, FILE_OPEN, if (listing == null) null else setOf(FILE_OPEN_REPARSE_POINT))
+        fun verify() {
+            val info = file.fileInformation
+            if (info.standardInformation.endOfFile != entry.size ||
+                info.basicInformation.lastWriteTime.windowsTimeStamp != entry.modified ||
+                info.basicInformation.fileAttributes and HIDDEN != 0L) {
+                throw LibraryFailure("文件已变更，请刷新目录后重新选择", action = LibraryAction.REFRESH)
+            }
         }
+        verify()
         object : MediaReader {
             override fun read(at: Long, buffer: ByteArray, count: Int): Int {
-                val n = try { file.read(buffer, at, 0, count) }
-                catch (e: Exception) { throw connectionFailure(e) }
+                val n = try {
+                    val read = file.read(buffer, at, 0, count)
+                    if (listing != null && at + read == entry.size) verify()
+                    read
+                } catch (e: Exception) { throw connectionFailure(e) }
                 if (n <= 0) throw LibraryFailure("影片读取中断，请检查网络或刷新目录", retryable = true)
                 return n
             }

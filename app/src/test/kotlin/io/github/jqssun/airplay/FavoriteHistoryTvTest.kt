@@ -177,6 +177,31 @@ class FavoriteHistoryTvTest {
         assertEquals(0L, store.point(hidden.identity(trips, "guest")))
     }
 
+    @Test fun leavingDuringCurrentFolderRefreshUsesANewListingForTheGrid() {
+        val pending = AtomicReference<Continuation<Catalog>?>(null)
+        val replacement = film.copy(name = "重读.mp4")
+        store.posterView = true
+        launchTv(reloadHome = {
+            if (pending.get() == null) suspendCoroutine { pending.set(it) }
+            else Catalog(listOf(replacement))
+        }) { controller ->
+            // A poster with saved progress also carries the label “继续观看”.
+            compose.onNode(hasText("继续观看") and !hasText(film.name))
+                .assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasText(film.name) and isFocused())
+            click("查看收藏进度")
+            compose.waitUntil(10_000) { pending.get() != null }
+            compose.runOnIdle { controller.get().onBackPressedDispatcher.onBackPressed() }
+            waitFor(hasText(replacement.name) and isFocused())
+            requireNotNull(pending.get()).resume(Catalog(listOf(film)))
+            compose.waitForIdle()
+            compose.onNodeWithText("影片列表").assertIsDisplayed()
+            compose.onNodeWithText(replacement.name).assertIsFocused()
+            compose.onNodeWithText(film.name).assertDoesNotExist()
+            assertEquals(listOf(home, home, home), reads)
+        }
+    }
+
     private fun lateResult(hide: Boolean) {
         val response = AtomicReference<Continuation<Catalog>?>(null)
         launchTv({ suspendCoroutine { response.set(it) } }) { controller ->

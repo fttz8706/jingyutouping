@@ -24,6 +24,7 @@ def run(command):
             ("Sync.srt", "第10集.en.srt"),
         ]:
             shutil.copyfile(docs / ("JingyuCast-" + sample), folder / name)
+        shutil.copyfile(docs / "album-mobile.png", folder / "第2集-poster.png")
 
         user = "viewer"
         password = secrets.token_hex(16)
