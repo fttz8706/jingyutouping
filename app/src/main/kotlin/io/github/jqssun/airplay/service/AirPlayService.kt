@@ -93,6 +93,11 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+// Only this service instance owns the window. A null deadline means the TV hasn't left yet.
+internal data class BackgroundWindow(val minutes: Int = 0, val deadlineMs: Long? = null) {
+    val started get() = deadlineMs != null
+}
+
 data class VideoPlaybackInfo(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -585,8 +590,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     private val trial = MutableStateFlow(false)
     internal val compatibility = trial.asStateFlow()
     @Volatile private var trialUsed = false
-    private val armed = MutableStateFlow(false)
-    internal val stayAvailable = armed.asStateFlow()
+    private val window = MutableStateFlow(BackgroundWindow())
+    internal val backgroundWindow = window.asStateFlow()
     private var backgroundJob: Job? = null
     private val waitingInBackground = MutableStateFlow(false)
     internal val keepInBackground get() = prefs[Prefs.RUN_IN_BACKGROUND] || waitingInBackground.value
@@ -600,7 +605,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         resumeAfterLocal = _serverState.value == ServerState.RUNNING || _serverState.value == ServerState.STARTING
         if (resumeAfterLocal) {
             _shutdown()
-            if (foregroundStarted && (armed.value || keepInBackground)) {
+            if (foregroundStarted && (window.value.minutes > 0 || keepInBackground)) {
                 // Keep the already authorised foreground service, with all receiver sockets closed.
                 // This avoids starting a new foreground service after the user leaves for the launcher.
                 promoteToForeground()
@@ -639,27 +644,52 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         return true
     }
 
-    internal fun setBackgroundWindow(enabled: Boolean): Boolean {
-        if (enabled && (!hostVisible || _serverState.value != ServerState.RUNNING)) return false
-        backgroundJob?.cancel()
-        backgroundJob = null
-        waitingInBackground.value = false
-        armed.value = enabled
+    internal fun setBackgroundWindow(minutes: Int): Boolean {
+        if (minutes == 0) {
+            if (window.value.minutes != 0) endBackgroundWindow()
+            return true
+        }
+        if (minutes !in BACKGROUND_MINUTES || !hostVisible || _serverState.value != ServerState.RUNNING) return false
+        // A repeated confirmation must never grant a fresh window after returning to the TV.
+        if (window.value.started) return minutes == window.value.minutes
+        window.value = BackgroundWindow(minutes)
         return true
     }
 
-    private fun onVisibilityChanged(visible: Boolean) {
-        waitingInBackground.value = !visible && armed.value
-        if (!visible && keepInBackground) localOwner?.let { resumeAfterLocal(it) }
-        if (visible || !armed.value || backgroundJob != null) return
-        backgroundJob = lifecycleScope.launch {
-            delay(30 * 60_000L)
-            armed.value = false
-            waitingInBackground.value = false
-            backgroundJob = null
-            stopWhenIdle.run()
-        }
+    private fun clearBackgroundWindow() {
+        backgroundJob?.cancel()
+        backgroundJob = null
+        waitingInBackground.value = false
+        window.value = BackgroundWindow()
     }
+
+    private fun endBackgroundWindow() {
+        clearBackgroundWindow()
+        stopWhenIdle.run()
+    }
+
+    private fun onVisibilityChanged(visible: Boolean) {
+        val current = window.value
+        if (current.minutes > 0 && (!visible || current.started)) {
+            // Elapsed time includes sleep. Recheck the original deadline on every
+            // transition, including a return to the foreground before the timer ran.
+            val now = SystemClock.elapsedRealtime()
+            val deadline = current.deadlineMs ?: (now + current.minutes * 60_000L)
+            if (now >= deadline) {
+                endBackgroundWindow()
+            } else {
+                if (!current.started) window.value = current.copy(deadlineMs = deadline)
+                backgroundJob?.cancel()
+                backgroundJob = lifecycleScope.launch {
+                    delay(deadline - now)
+                    endBackgroundWindow()
+                }
+            }
+        }
+        waitingInBackground.value = !visible && window.value.minutes > 0
+        if (!visible && keepInBackground) localOwner?.let { resumeAfterLocal(it) }
+    }
+
     fun refreshDiscovery() { nsdManager?.refreshSoon() }
     fun checkNetwork() { nsdManager?.checkNetwork() }
 
@@ -947,7 +977,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun clearTemporarySettings() {
-        setBackgroundWindow(false)
+        clearBackgroundWindow()
         trialUsed = false
         trial.value = false
         resumeAfterLocal = false
@@ -1805,6 +1835,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     companion object {
+        internal val BACKGROUND_MINUTES = listOf(15, 30, 60, 120)
         private val startup = ReceiverStartup()
         private const val WAKE_TIMEOUT_MS = 15 * 60_000L
         private const val WAKE_RENEW_MS = 10 * 60_000L

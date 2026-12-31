@@ -94,7 +94,7 @@ class ReturnToHomeTvTest {
     }
 
     @Test fun temporaryReceptionStartsItsOwnWindowOnlyAfterGoingHome() = withTv(30) { host, service ->
-        assertTrue(service.setBackgroundWindow(true))
+        assertTrue(service.setBackgroundWindow(30))
         play(service)
         service.onConnectionDestroy()
         advance(29_000)
@@ -105,6 +105,19 @@ class ReturnToHomeTvTest {
         host.pause().stop()
         assertTrue(service.keepInBackground)
         assertEquals(ServerState.RUNNING, service.serverState.value)
+    }
+
+    @Test fun recreatingTheVisibleActivityDoesNotSpendTheBackgroundWindow() = withTv { host, service ->
+        assertTrue(service.setBackgroundWindow(60))
+        host.recreate()
+        host.windowFocusChanged(true)
+        advance(250)
+        assertTrue(service.hostVisible)
+        assertFalse(service.backgroundWindow.value.started)
+        assertEquals(60, service.backgroundWindow.value.minutes)
+        host.pause().stop()
+        assertTrue(service.backgroundWindow.value.started)
+        assertTrue(service.keepInBackground)
     }
 
     @Test fun remoteInputCancelsTheCountdownUntilAnotherCastEnds() = withTv { host, service ->

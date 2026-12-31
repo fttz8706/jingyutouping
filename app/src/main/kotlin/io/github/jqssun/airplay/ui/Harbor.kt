@@ -35,13 +35,14 @@ import io.github.jqssun.airplay.discovery.QuickTask
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.renderer.MirrorPreset
 import io.github.jqssun.airplay.renderer.Quality
+import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
 import io.github.jqssun.airplay.ui.theme.*
 import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.first
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, PRESETS, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR, SCREEN }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, PRESETS, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR, SCREEN, BACKGROUND }
 
 @Composable
 fun TelevisionFrame(content: @Composable BoxScope.() -> Unit) {
@@ -89,16 +90,17 @@ fun CastButton(
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(20.dp), tint = fore)
         if (detail == null) {
-            Text(title, color = fore, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            Text(title, if (trailing != null) Modifier.weight(1f) else Modifier,
+                color = fore, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = fore, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, color = fore.copy(alpha = .73f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (trailing != null) Text(trailing, fontSize = 15.sp, color = if (focused) Ink else Apricot)
-            else Icon(Icons.Rounded.ChevronRight, null, tint = fore)
         }
+        if (trailing != null) Text(trailing, fontSize = 15.sp, color = if (focused) Ink else Apricot)
+        else if (detail != null) Icon(Icons.Rounded.ChevronRight, null, tint = fore)
     }
 }
 
@@ -127,7 +129,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val fps by vm.pref(Prefs.MAX_FPS).collectAsState()
     val conns by vm.connectionCount.collectAsState()
     val trial by vm.compatibility.collectAsState()
-    val extended by vm.stayAvailable.collectAsState()
+    val reception by vm.backgroundWindow.collectAsState()
+    val extended = reception.minutes > 0
     val quiet by vm.pref(Prefs.QUIET_LOCAL).collectAsState()
     val receiver by vm.receiverBinding.collectAsState()
     var quick by remember { mutableStateOf(false) }
@@ -307,7 +310,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             waitingForNext -> "在下一台 iPhone 或 Mac 的控制中心选择这台电视"
             trial -> "下次镜像将试用 720p · 30 帧 · H.264，断开后恢复原设置"
             onceQuiet -> "下次本地播放免打扰    ·    退出播放后恢复接收"
-            extended -> "离开后保留接收 30 分钟    ·    可在「更多工具」取消"
+            reception.started -> "后台接收计时中    ·    总时长 ${reception.minutes} 分钟，返回应用不续时"
+            extended -> "首次离开后保留接收 ${reception.minutes} 分钟    ·    可在「更多工具」关闭"
             automatic && report.limit != null && conns == 0 ->
                 "自动画质已开启    ·    当前镜像上限 ${report.limit?.label}"
             advice != null && preset != null -> "上次$advice，可在「画质」中恢复自定义，试用省带宽"
@@ -362,6 +366,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val heading = when (page) {
             Page.TOOLS -> "更多工具"
+            Page.BACKGROUND -> "离开后保留接收"
             Page.SCREEN -> "常亮与画面保护"
             Page.QUALITY -> "镜像画质"
             Page.PRESETS -> "镜像预设"
@@ -506,10 +511,9 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                         else -> onceQuiet = true
                     }
                 }
-                CastButton("离开后保留接收", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(),
-                    detail = "仅本次，30 分钟后停止空闲接收", trailing = if (extended) "已开启" else "关") {
-                    notice = if (vm.extendReception(!extended)) null else "请先回到首页启动接收。"
-                }
+                CastButton("离开后保留接收", Icons.Rounded.PowerSettingsNew, child(Page.BACKGROUND).fillMaxWidth(),
+                    detail = if (reception.started) "已开始计时，返回应用不会延长" else "仅本次，首次离开后开始计时",
+                    trailing = if (extended) "${reception.minutes} 分钟" else "关") { open(Page.BACKGROUND) }
                 val returnDelay by vm.pref(Prefs.RETURN_HOME_SECONDS).collectAsState()
                 CastButton("投屏结束返回桌面", Icons.Rounded.Schedule, Modifier.fillMaxWidth(),
                     detail = "AirPlay 结束后空闲倒计时，按任意键取消",
@@ -520,6 +524,30 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 CastButton("常亮与画面保护", Icons.Rounded.BrightnessHigh, child(Page.SCREEN).fillMaxWidth(),
                     detail = "分别设置投屏、视频、照片和音乐的常亮方式") { open(Page.SCREEN) }
                 Note(notice ?: "后台只保留 AirPlay，可能需要手动返回镜屿查看画面。离开工具页会立即结束网页授权。")
+            }
+            Page.BACKGROUND -> {
+                Note(when {
+                    reception.started -> "已开始计时，调整时长请先关闭。"
+                    !running -> "请先回到首页启动接收。"
+                    else -> notice ?: "首次离开后开始计时，返回应用不会延长。"
+                })
+                val initial = if (extended) reception.minutes else 30
+                for (minutes in AirPlayService.BACKGROUND_MINUTES + 0) {
+                    val selected = minutes == reception.minutes
+                    CastButton(if (minutes == 0) "关闭" else "$minutes 分钟",
+                        when {
+                            selected -> Icons.Rounded.CheckCircle
+                            minutes == 0 -> Icons.Rounded.PowerSettingsNew
+                            else -> Icons.Rounded.Schedule
+                        },
+                        if (minutes == initial) first else Modifier.fillMaxWidth(),
+                        trailing = if (selected) "当前" else null) {
+                        if (!selected && (!reception.started || minutes == 0)) {
+                            notice = if (vm.extendReception(minutes)) null else "请先回到首页启动接收。"
+                        }
+                    }
+                }
+                Note("仅本次保留 AirPlay。关闭或到期不打断投屏。\n相册、媒体库和网页授权不会延长。")
             }
             Page.SCREEN -> {
                 Note("关闭常亮或进入画面保护后，电视按系统设置休眠。")

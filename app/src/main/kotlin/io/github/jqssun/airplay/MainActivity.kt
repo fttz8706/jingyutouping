@@ -319,11 +319,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // Recreating the Activity is not a departure to the launcher.
+        if (isChangingConfigurations) return
         val receiver = service ?: return
         receiver.hostVisible = false
         // Never stop mid-session, or leave an invisible startup running after the user exits.
         val state = receiver.serverState.value
-        if (!receiver.keepInBackground && !isChangingConfigurations &&
+        if (!receiver.keepInBackground &&
             (state == AirPlayService.ServerState.RUNNING || state == AirPlayService.ServerState.STARTING) &&
             receiver.connectionCount.value == 0) {
             receiver.stopServer()

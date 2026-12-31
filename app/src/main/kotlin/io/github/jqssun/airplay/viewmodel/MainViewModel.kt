@@ -17,6 +17,7 @@ import io.github.jqssun.airplay.renderer.MirrorPreset
 import io.github.jqssun.airplay.renderer.MirrorReport
 import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.service.AirPlayService
+import io.github.jqssun.airplay.service.BackgroundWindow
 import io.github.jqssun.airplay.service.CastSession
 import io.github.jqssun.airplay.service.CastReport
 import io.github.jqssun.airplay.service.PairingPrompt
@@ -228,10 +229,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val decoderSummary get() = service?.videoRenderer?.decoderSummary.orEmpty()
     private val _compatibility = MutableStateFlow(false)
     val compatibility = _compatibility.asStateFlow()
-    private val _stayAvailable = MutableStateFlow(false)
-    val stayAvailable = _stayAvailable.asStateFlow()
+    private val _backgroundWindow = MutableStateFlow(BackgroundWindow())
+    internal val backgroundWindow = _backgroundWindow.asStateFlow()
     internal fun temporaryCompatibility(enable: Boolean) = service?.setCompatibilityOnce(enable) == true
-    internal fun extendReception(enable: Boolean) = service?.setBackgroundWindow(enable) == true
+    internal fun extendReception(minutes: Int) = service?.setBackgroundWindow(minutes) == true
     internal val receiverBinding = receiver.asStateFlow()
     internal val localChecks = io.github.jqssun.airplay.service.LocalChecks()
 
@@ -284,7 +285,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 merge<Any?>(
-                    svc.compatibility, svc.stayAvailable, svc.serverState, svc.discovery, svc.startupIssue, svc.mirrorReports,
+                    svc.compatibility, svc.backgroundWindow, svc.serverState, svc.discovery, svc.startupIssue, svc.mirrorReports,
                     svc.diagnostics.reports, svc.connectionCount, svc.casting, svc.prompt,
                     svc.waitingForNext, svc.videoAspect, svc.videoResolution, svc.audioOnly,
                     svc.musicSleep, svc.mirroringActive, svc.trackInfo, svc.videoPlaySeq,
@@ -300,7 +301,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         receiver.value = null
         resetTransport()
         _compatibility.value = false
-        _stayAvailable.value = false
+        _backgroundWindow.value = BackgroundWindow()
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
         _discovery.value = Discovery()
@@ -464,7 +465,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateFromService() {
         service?.let {
             _compatibility.value = it.compatibility.value
-            _stayAvailable.value = it.stayAvailable.value
+            _backgroundWindow.value = it.backgroundWindow.value
             _serverState.value = it.serverState.value
             _discovery.value = it.discovery.value
             _startupIssue.value = it.startupIssue.value

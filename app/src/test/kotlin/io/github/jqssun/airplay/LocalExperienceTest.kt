@@ -396,10 +396,10 @@ class LocalExperienceTest {
 
     @Test fun backgroundWindowStopsAnIdleReceiverAfterTheFirstExitOnly() = withReceiver { svc, state ->
         val main = shadowOf(Looper.getMainLooper())
-        assertFalse(svc.setBackgroundWindow(true))
+        assertFalse(svc.setBackgroundWindow(30))
         svc.hostVisible = true
         state.value = ServerState.RUNNING
-        assertTrue(svc.setBackgroundWindow(true))
+        assertTrue(svc.setBackgroundWindow(30))
         assertFalse(svc.keepInBackground)
         svc.hostVisible = false
         assertTrue(svc.keepInBackground)
@@ -411,7 +411,7 @@ class LocalExperienceTest {
         assertTrue(svc.keepInBackground)
         assertEquals(ServerState.RUNNING, state.value)
         main.idleFor(Duration.ofMinutes(1))
-        assertFalse(svc.stayAvailable.value)
+        assertEquals(0, svc.backgroundWindow.value.minutes)
         assertFalse(svc.keepInBackground)
         assertEquals(ServerState.STOPPED, state.value)
     }
@@ -419,7 +419,7 @@ class LocalExperienceTest {
     @Test fun expiryLeavesAnActiveSenderAndDoesNotPersistTheTemporaryWindow() = withReceiver { svc, state ->
         svc.hostVisible = true
         state.value = ServerState.RUNNING
-        assertTrue(svc.setBackgroundWindow(true))
+        assertTrue(svc.setBackgroundWindow(30))
         svc.onConnectionInit()
         svc.hostVisible = false
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(31))
