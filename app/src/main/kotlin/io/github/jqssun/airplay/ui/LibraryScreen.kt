@@ -43,7 +43,14 @@ import io.github.jqssun.airplay.hasLocalNetwork
 import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.theme.Apricot
 import io.github.jqssun.airplay.ui.theme.Mist
+import java.io.IOException
 import kotlinx.coroutines.*
+
+private class NewMoviePage(
+    val check: Entry? = null,
+    val loading: Boolean = true,
+    val rows: List<NewMovie>? = null
+)
 
 @Composable
 internal fun LibraryScreen(ip: String, leave: () -> Unit) {
@@ -61,6 +68,7 @@ internal fun LibraryContent(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val checks = LocalCheckHistory.current
     val store = loginStore ?: remember { LibraryStore(context.applicationContext) }
+    val discoveries = remember { NewMovieStore(context) }
     var favorites by remember { mutableStateOf(store.favorites) }
     var autoplay by remember { mutableStateOf(store.autoplay) }
     var library by remember { mutableStateOf<SmbLibrary?>(null) }
@@ -77,6 +85,7 @@ internal fun LibraryContent(
     var queue by remember { mutableStateOf(MovieQueue()) }
     var queueOnly by remember { mutableStateOf(false) }
     var recentOnly by remember { mutableStateOf(false) }
+    var newMovies by remember { mutableStateOf<NewMoviePage?>(null) }
 
     fun saveFavorites(next: List<Folder>) {
         store.favorites = next
@@ -89,6 +98,7 @@ internal fun LibraryContent(
     val folder = current
     val original = updating
     val catalog = listing
+    val arrivals = newMovies
     val cursor = remember(session, folder) { DirectoryCursor() }
     // A favorites refresh can invalidate the listing we came from, even when other shares still work.
     var recentCatalog by remember(session, folder, catalog) { mutableStateOf(catalog) }
@@ -104,6 +114,7 @@ internal fun LibraryContent(
         else if (verified != null) queue = queue.reconcile(verified)
         queueOnly = false
         recentOnly = false
+        newMovies = null
         playback = null
         selection = highlight
         listing = verified
@@ -124,6 +135,7 @@ internal fun LibraryContent(
         queue = MovieQueue()
         queueOnly = false
         recentOnly = false
+        newMovies = null
         listing = null
         issue = null
     }
@@ -137,6 +149,20 @@ internal fun LibraryContent(
     fun up() {
         val parent = folder?.parent()
         if (parent == null) disconnect() else go(parent, folder.components.last())
+    }
+    fun showNewMovies(check: Entry? = null) {
+        if (folder == null || session == null || library !== session || current != folder) return
+        if (ip.isBlank() || loginIp != ip || !context.hasLocalNetwork()) {
+            disconnect()
+            return
+        }
+        // Never show the old directory while checking the share, including on playback confirmation.
+        go(folder, cursor.file)
+        newMovies = NewMoviePage(check)
+    }
+    fun leaveNewMovies() {
+        // Cancelling a read has already invalidated the previous catalog's cover authorization.
+        if (listing == null && folder != null) go(folder, cursor.file) else newMovies = null
     }
     fun leaveRecent() {
         recentOnly = false
@@ -158,6 +184,7 @@ internal fun LibraryContent(
             playing != null -> active.change(playing, null)
             queueOnly -> queueOnly = false
             recentOnly -> leaveRecent()
+            arrivals != null && issue == null -> leaveNewMovies()
             updating != null -> disconnect()
             session == null -> leave()
             catalog == null -> disconnect()
@@ -179,15 +206,17 @@ internal fun LibraryContent(
     // A private address checked on one network can point at another computer after a network change.
     val updateIp = remember(original) { ip }
     val latestIp by rememberUpdatedState(ip)
-    LaunchedEffect(ip, recentOnly) {
-        if ((original != null && updateIp != ip) || ((recentOnly || savedSource != null) && loginIp != ip)) disconnect()
+    val arrivalsBlocked = arrivals != null && (ip.isBlank() || loginIp != ip || !context.hasLocalNetwork())
+    LaunchedEffect(ip, recentOnly, arrivalsBlocked) {
+        if (arrivalsBlocked || (original != null && updateIp != ip) ||
+            ((recentOnly || savedSource != null) && loginIp != ip)) disconnect()
     }
     val request = refresh
     LaunchedEffect(session, folder, request) {
         if (session == null || folder == null || catalog != null) return@LaunchedEffect
         fun isCurrent() = library === session && current == folder && refresh == request &&
             updating == original && (original == null || latestIp == updateIp) &&
-            (!session.usesSavedLogin || latestIp == loginIp)
+            ((!session.usesSavedLogin && arrivals == null) || latestIp == loginIp)
         if (!isCurrent()) return@LaunchedEffect
         val conflict = "收藏已变更或新地址已收藏，请取消更新后重新选择"
         try {
@@ -233,6 +262,36 @@ internal fun LibraryContent(
             if (isCurrent()) issue = "当前系统不支持此共享组件"
         }
     }
+    // Process accepted listings in order, including verified returns from favorites. A quick
+    // refresh must wait for the baseline without delaying ordinary browsing or starting extra SMB reads.
+    LaunchedEffect(session, folder) {
+        if (session == null || folder == null) return@LaunchedEffect
+        snapshotFlow { refresh to listing }.collect { (revision, fresh) ->
+            if (fresh == null || library !== session || current != folder || latestIp != loginIp ||
+                !context.hasLocalNetwork()) return@collect
+            val page = newMovies
+            val rows = try {
+                discoveries.scan(folder, session.account, fresh)
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+            ensureActive()
+            if (page == null || newMovies !== page || listing !== fresh || refresh != revision ||
+                library !== session || current != folder) return@collect
+            if (latestIp != loginIp || !context.hasLocalNetwork() || !session.isLoginActive(folder)) {
+                disconnect()
+                return@collect
+            }
+            // Only the exact version from the new listing is allowed to reach the player.
+            val confirmed = page.check?.let { selected -> rows?.firstOrNull { it.entry == selected } }
+            if (confirmed != null) {
+                newMovies = null
+                openMovie(confirmed.entry)
+            } else newMovies = NewMoviePage(page.check, loading = false, rows = rows)
+        }
+    }
     if (session != null && folder != null && catalog != null && playing != null) {
         val remote = rememberMovieRemote(ip)
         val next = queue.next(playing, catalog)
@@ -266,7 +325,8 @@ internal fun LibraryContent(
                     library = login
                 }
             }
-            catalog == null -> {
+            arrivalsBlocked -> Unit
+            catalog == null || arrivals?.loading == true -> {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(issue) { focus.requestFocusUntilLanded() }
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
@@ -282,9 +342,13 @@ internal fun LibraryContent(
                             session.usesSavedLogin -> "手动登录"
                             else -> "编辑连接"
                         }
-                        CastButton(cancel, Icons.Rounded.Tune, Modifier.focusRequester(focus), onClick = ::disconnect)
+                        CastButton(cancel, Icons.Rounded.Tune, Modifier.focusRequester(focus)) {
+                            if (arrivals != null && issue == null) leaveNewMovies() else disconnect()
+                        }
                         if (issue != null && original == null) {
-                            if (!session.usesSavedLogin) CastButton("重试", Icons.Rounded.Refresh) { go(folder) }
+                            if (!session.usesSavedLogin) CastButton("重试", Icons.Rounded.Refresh) {
+                                if (arrivals != null) showNewMovies() else go(folder)
+                            }
                             if (folder in favorites) CastButton("更新 Mac 地址", Icons.Rounded.Lan) { editAddress(folder) }
                         } else if (issue != null && original != null) {
                             CastButton("重新选择地址", Icons.Rounded.Lan) { editAddress(original) }
@@ -292,6 +356,13 @@ internal fun LibraryContent(
                     }
                 }
             }
+            arrivals != null -> NewMoviePanel(
+                folder, arrivals.rows, catalog.limited,
+                changed = arrivals.check != null && arrivals.rows != null && !catalog.limited,
+                queue = queue, selection = arrivals.check?.name, onQueue = { queue = it },
+                onRefresh = { showNewMovies() }, onClose = { leaveNewMovies() },
+                onOpen = { showNewMovies(it) }
+            )
             recentOnly -> {
                 // Each browse can authenticate anew. Never reuse this login on another Mac.
                 fun checkLogin(target: Folder) {
@@ -358,6 +429,7 @@ internal fun LibraryContent(
                 onAutoplay = { autoplay = !autoplay; store.autoplay = autoplay },
                 onRefresh = { go(folder, cursor.file) }, onUp = ::up, onClose = ::disconnect,
                 full = favorites.size >= LibraryStore.MAX_FOLDERS, onRecent = { selection = cursor.file; recentOnly = true },
+                onNewMovies = { showNewMovies() },
                 cursor = cursor,
                 loginSession = session.takeIf { ip == loginIp }, disconnectOnUnpin = folder == savedSource)
             }
@@ -532,7 +604,8 @@ internal fun LibraryBrowser(
     onRefresh: () -> Unit, onUp: () -> Unit, onClose: () -> Unit,
     full: Boolean = false, onRecent: () -> Unit = {},
     loginSession: SmbLibrary? = null, disconnectOnUnpin: Boolean = false,
-    cursor: DirectoryCursor = remember(folder, account, catalog) { DirectoryCursor() }
+    cursor: DirectoryCursor = remember(folder, account, catalog) { DirectoryCursor() },
+    onNewMovies: (() -> Unit)? = null
 ) {
     val target = remember { FocusRequester() }
     var arranging by remember { mutableStateOf(false) }
@@ -710,6 +783,8 @@ internal fun LibraryBrowser(
                 Modifier.fillMaxWidth()) { leaveGroup() }
             if (!queueOnly) CastButton("继续观看", Icons.Rounded.PlayArrow,
                 Modifier.fillMaxWidth(), onClick = onRecent)
+            if (!queueOnly && onNewMovies != null) CastButton("新增影片", Icons.Rounded.Add,
+                Modifier.fillMaxWidth(), onClick = onNewMovies)
             CastButton(if (queueOnly) "返回影片目录" else "播放队列  ·  ${queue.entries.size}",
                 Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
                 if (queue.entries.isEmpty()) {

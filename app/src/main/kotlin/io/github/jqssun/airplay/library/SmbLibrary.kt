@@ -103,6 +103,14 @@ internal class SmbLibrary private constructor(
         if (!allowed || closed) rejectLogin()
     }
 
+    /** Recheck a local revocation after asynchronous work on a successful listing. */
+    fun isLoginActive(folder: Folder): Boolean = try {
+        checkAccess(folder)
+        true
+    } catch (_: LibraryFailure) {
+        false
+    }
+
     @Synchronized
     private fun login(folder: Folder, guid: UUID?): AuthenticationContext {
         checkAccess(folder)
