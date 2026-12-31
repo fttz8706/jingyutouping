@@ -14,7 +14,6 @@ import android.os.IBinder
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,12 +34,14 @@ import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.CastMode
 import io.github.jqssun.airplay.ui.HomeReturn
 import io.github.jqssun.airplay.ui.LocalHomeReturn
+import io.github.jqssun.airplay.ui.LocalScreenProtection
 import io.github.jqssun.airplay.ui.MainScreen
+import io.github.jqssun.airplay.ui.ScreenCover
+import io.github.jqssun.airplay.ui.ScreenProtection
 import io.github.jqssun.airplay.ui.theme.AirPlayTheme
 import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -60,7 +61,9 @@ class MainActivity : ComponentActivity() {
                 !isInPip.value && !isFinishing && !isDestroyed
         }, goHome = ::returnToLauncher)
     }
+    private val screen by lazy { ScreenProtection(viewModel, window, onBackPressedDispatcher) }
     private var cancelKey: Int? = null
+    private var wakingTouch = false
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -85,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Prefs.migrateMusicScreen(getSharedPreferences(Prefs.NAME, MODE_PRIVATE))
         enableEdgeToEdge()
         hideSystemBars()
         // Below Android 12 the system launch window uses our layered drawable. Once this
@@ -108,17 +112,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(viewModel.pref(Prefs.KEEP_SCREEN_ON), viewModel.connectionCount) { keep, conns ->
-                    keep && conns > 0
-                }.collect { on ->
-                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
-        }
-
         // auto-enter pre-declared in pip params
         if (supportsPip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             lifecycleScope.launch {
@@ -137,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch { homeReturn.observe() }
         setContent {
-            CompositionLocalProvider(LocalHomeReturn provides homeReturn) {
+            CompositionLocalProvider(LocalHomeReturn provides homeReturn, LocalScreenProtection provides screen) {
                 AirPlayTheme {
                     MainScreen(
                         viewModel = viewModel,
@@ -147,6 +140,7 @@ class MainActivity : ComponentActivity() {
                         onPip = { enterPip() },
                         onLocalNetwork = ::_requestLocalNetwork
                     )
+                    ScreenCover(screen)
                 }
             }
         }
@@ -171,10 +165,19 @@ class MainActivity : ComponentActivity() {
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            val waking = screen.interact()
             val counting = homeReturn.remainingSeconds > 0
             homeReturn.cancel()
-            // Do not let the first OK or Back press also open a tool or leave the app.
-            if (counting && (!event.isSystem || key == KeyEvent.KEYCODE_BACK)) {
+            // Some TVs mark playback keys as system keys. Consume the whole wake press,
+            // including repeats and key-up, but let system volume controls through.
+            val consume = when (key) {
+                KeyEvent.KEYCODE_BACK -> true
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> waking || !event.isSystem
+                else -> !event.isSystem
+            }
+            if ((waking || counting) && consume) {
                 cancelKey = key
                 return true
             }
@@ -183,11 +186,25 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) homeReturn.cancel()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            wakingTouch = screen.interact()
+            homeReturn.cancel()
+        }
+        if (wakingTouch) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+                wakingTouch = false
+            return true
+        }
         return super.dispatchTouchEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        screen.foreground = hasWindowFocus() && !isInPip.value
+    }
+
     override fun onPause() {
+        screen.foreground = false
         homeReturn.cancel()
         super.onPause()
     }
@@ -284,6 +301,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        screen.foreground = hasFocus && !isInPip.value && lifecycle.currentState == Lifecycle.State.RESUMED
         if (!hasFocus) {
             cancelKey = null
             homeReturn.cancel()
@@ -294,6 +312,7 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPip.value = isInPictureInPictureMode
+        screen.foreground = !isInPictureInPictureMode && hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
         if (isInPictureInPictureMode) homeReturn.cancel()
         if (!isInPictureInPictureMode && hasWindowFocus()) hideSystemBars()
     }

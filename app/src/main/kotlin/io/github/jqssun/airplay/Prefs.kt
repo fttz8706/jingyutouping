@@ -116,9 +116,19 @@ object Prefs {
     val IDLE_PREVIEW = bool("idle_preview", false)
     val AUTO_FULLSCREEN = bool("auto_fullscreen", true)
     val KEEP_SCREEN_ON = bool("keep_screen_on", true)
+    val KEEP_VIDEO_ON = bool("keep_video_on", true)
+    val KEEP_PHOTOS_ON = bool("keep_photos_on", true)
+    val KEEP_MUSIC_ON = bool("keep_music_on", true)
+    internal val STATIC_SCREEN_DELAYS = listOf(0, 5, 10, 15)
+    val STATIC_SCREEN_MINUTES = int("static_screen_minutes", 5, 0..15) { it in STATIC_SCREEN_DELAYS }
     val ADVERTISE_VIDEO = bool("advertise_video", true, restart = true)
     val ADVERTISE_MIRRORING = bool("advertise_mirroring", true, restart = true)
     val ADVERTISE_AUDIO = bool("advertise_audio", true, restart = true)
     val LAUNCH_ON_CONNECT = bool("launch_on_connect", false)
     val USB_ONLY = bool("usb_only", false, restart = true)
+
+    // Music used to share the AirPlay window setting. Copy it only before the first independent choice.
+    internal fun migrateMusicScreen(prefs: SharedPreferences) {
+        if (!prefs.contains(KEEP_MUSIC_ON.key)) KEEP_MUSIC_ON.write(prefs, prefs[KEEP_SCREEN_ON])
+    }
 }

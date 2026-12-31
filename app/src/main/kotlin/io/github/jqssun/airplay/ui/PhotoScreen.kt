@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,11 +54,10 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
     val gate = LocalQuickGate.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val view = LocalView.current
     var server by remember(ip) { mutableStateOf<PhotoServer?>(null) }
     var code by remember(ip) { mutableStateOf<Bitmap?>(null) }
     var failure by remember(ip) { mutableStateOf(false) }
-    DisposableEffect(lifecycle, view) {
+    DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 server?.retire()
@@ -67,11 +65,7 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
             }
         }
         lifecycle.addObserver(observer)
-        view.keepScreenOn = true
-        onDispose {
-            lifecycle.removeObserver(observer)
-            view.keepScreenOn = false
-        }
+        onDispose { lifecycle.removeObserver(observer) }
     }
     WhileToolOpen(ip) {
         if (ip.isEmpty()) return@WhileToolOpen
@@ -102,6 +96,9 @@ fun PhotoScreen(ip: String, name: String, leave: () -> Unit) {
     val channel = server
     val slide = channel?.slide?.collectAsState()?.value
     val invitation = channel?.guestKey?.collectAsState()?.value
+    if (slide == null || slide.count == 0) {
+        ScreenOn(ScreenScene.PHOTOS, content = invitation != null)
+    }
     LaunchedEffect(channel, invitation) {
         if (channel != null && invitation != null) {
             while (isActive) {
@@ -182,6 +179,8 @@ internal fun PhotoViewer(
     var menu by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     val bytes = slide.jpeg ?: return
+    // Only a new image or rotation renews the timer, not an upload to the guest inbox.
+    ScreenOn(ScreenScene.PHOTOS, content = slide.photoId to slide.rotation)
     val app = LocalContext.current.applicationContext
     val compact = remember(app) { TvMemory.read(app).compact }
     var decoded by remember { mutableStateOf<DecodedPhoto?>(null) }

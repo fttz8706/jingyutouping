@@ -61,6 +61,7 @@ internal fun MusicScreen(
     setTimer: (MusicSleep, Int) -> Unit, dialogOpen: Boolean = false
 ) {
     var page by remember { mutableStateOf(MusicPage.PLAYING) }
+    ScreenOn(ScreenScene.MUSIC, nightCover = page == MusicPage.DIMMED)
     var autoDim by remember { mutableStateOf(true) }
     var activity by remember { mutableIntStateOf(0) }
     var wakeKey by remember { mutableStateOf<Key?>(null) }

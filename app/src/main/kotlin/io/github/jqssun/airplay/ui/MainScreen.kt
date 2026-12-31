@@ -150,6 +150,7 @@ fun MainScreen(
         }
         val videoPlaybackSize by viewModel.videoPlaybackSize.collectAsState()
         val buffering by viewModel.videoBuffering.collectAsState()
+        ScreenOn(ScreenScene.CAST, moving = playing && !buffering, content = activeSession to if (playing) 0L else positionMs)
         val retry by viewModel.retry.collectAsState()
         val videoTitle by viewModel.videoTitle.collectAsState()
         val speed by viewModel.videoSpeed.collectAsState()
@@ -424,6 +425,7 @@ fun MainScreen(
     when {
         active && mirroringActive && activeSession?.mode == CastMode.MIRROR -> TelevisionFrame {
             val report by viewModel.mirrorReport.collectAsState()
+            MirrorScreenOn(activeSession)
             MirrorViewport(activeSession, { viewModel.togglePrivacy(activeSession) }, { actions = true }, report) {
                 FullscreenVideo(viewModel, video)
             }

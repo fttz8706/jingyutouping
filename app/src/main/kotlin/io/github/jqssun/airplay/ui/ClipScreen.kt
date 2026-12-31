@@ -16,7 +16,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,25 +42,21 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
     val context = LocalContext.current.applicationContext
     val gate = LocalQuickGate.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val view = LocalView.current
     val latestIp by rememberUpdatedState(ip)
     var server by remember { mutableStateOf<ClipServer?>(null) }
     var code by remember { mutableStateOf<Bitmap?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(lifecycle, view) {
+    DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 server?.revoke()
                 leave()
             }
         }
-        val original = view.keepScreenOn
         lifecycle.addObserver(observer)
-        view.keepScreenOn = true
         onDispose {
             server?.revoke()
             lifecycle.removeObserver(observer)
-            view.keepScreenOn = original
         }
     }
     WhileToolOpen(Unit) {
@@ -136,6 +131,7 @@ private fun ClipSession(ip: String, receiver: String, leave: () -> Unit, restart
         ClipPlayback(ready, restart)
         return
     }
+    ScreenOn(ScreenScene.VIDEO, content = if (state.paired) state.received else null)
     val failure = error
     Bay()
     Row(Modifier.fillMaxSize().padding(horizontal = 72.dp), verticalAlignment = Alignment.CenterVertically) {

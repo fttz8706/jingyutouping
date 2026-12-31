@@ -118,6 +118,7 @@ private fun SamplePlayer(dual: Boolean, finish: (LocalProblem?) -> Unit) {
             player = null
         }
     }
+    VideoScreenOn(player)
     val choices = remember(current) { tracksOf(current, C.TRACK_TYPE_AUDIO) }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { event ->
         val p = player ?: return@onPreviewKeyEvent false
@@ -133,8 +134,7 @@ private fun SamplePlayer(dual: Boolean, finish: (LocalProblem?) -> Unit) {
             useController = false
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            keepScreenOn = true
-        } }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null; it.keepScreenOn = false },
+        } }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null },
             update = { it.player = player })
         val hint = if (dual) "上键切换音轨    " + (choices.firstOrNull { it.selected }?.name ?: "正在读取")
             else "对比闪动与声音"

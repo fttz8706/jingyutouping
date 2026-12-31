@@ -440,6 +440,7 @@ internal fun LibraryMovie(
             player = null
         }
     }
+    VideoScreenOn(player)
     LaunchedEffect(player) {
         val p = player ?: return@LaunchedEffect
         var savedAt = SystemClock.elapsedRealtime()
@@ -551,10 +552,9 @@ internal fun LibraryMovie(
                 useController = false
                 isFocusable = false
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                keepScreenOn = true
             } },
             modifier = Modifier.fillMaxSize(),
-            onRelease = { it.player = null; it.keepScreenOn = false },
+            onRelease = { it.player = null },
             update = { view ->
                 view.player = player
                 view.subtitleView?.apply {

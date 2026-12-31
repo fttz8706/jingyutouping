@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import io.github.jqssun.airplay.BoolPref
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.discovery.QuickTask
 import io.github.jqssun.airplay.R
@@ -37,7 +39,7 @@ import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.first
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR }
+private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR, SCREEN }
 
 private enum class Quality(val label: String, val size: String, val fps: Int, val cushion: Int, val codec: String, val tip: String) {
     STEADY("省带宽", "1280x720", 30, 4, Prefs.OFF, "兼容模式 · H.264，关闭厂商低延迟选项"),
@@ -354,6 +356,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val heading = when (page) {
             Page.TOOLS -> "更多工具"
+            Page.SCREEN -> "常亮与画面保护"
             Page.QUALITY -> "镜像画质"
             Page.SETTINGS -> "投屏设置"
             Page.DEVICES -> "设备切换与配对"
@@ -444,7 +447,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     back()
                 }
                 CastButton("更多工具", Icons.Rounded.Tune, child(Page.TOOLS).fillMaxWidth(),
-                    detail = "手机工具、DLNA、免打扰与临时后台接收") { open(Page.TOOLS) }
+                    detail = "手机工具、DLNA、免打扰、后台接收与常亮") { open(Page.TOOLS) }
                 Note("镜屿投屏 2.2 预览   ·   基于 UxPlay   ·   GPLv3")
             }
             Page.TOOLS -> {
@@ -480,7 +483,27 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     val delays = Prefs.RETURN_HOME_DELAYS
                     vm.set(Prefs.RETURN_HOME_SECONDS, delays[(delays.indexOf(returnDelay) + 1) % delays.size])
                 }
+                CastButton("常亮与画面保护", Icons.Rounded.BrightnessHigh, child(Page.SCREEN).fillMaxWidth(),
+                    detail = "分别设置投屏、视频、照片和音乐的常亮方式") { open(Page.SCREEN) }
                 Note(notice ?: "后台只保留 AirPlay，可能需要手动返回镜屿查看画面。离开工具页会立即结束网页授权。")
+            }
+            Page.SCREEN -> {
+                Note("关闭常亮或进入画面保护后，电视按系统设置休眠。")
+                ScreenChoice(vm, Prefs.KEEP_SCREEN_ON, "镜像与 AirPlay 视频", Icons.Rounded.Tv,
+                    "屏幕镜像和视频直投", first)
+                ScreenChoice(vm, Prefs.KEEP_VIDEO_ON, "本地与网络视频", Icons.Rounded.Movie,
+                    "媒体库、短片、视频直链和 DLNA")
+                ScreenChoice(vm, Prefs.KEEP_PHOTOS_ON, "照片轮播", Icons.Rounded.PhotoLibrary,
+                    "包括单张照片和自动轮播")
+                ScreenChoice(vm, Prefs.KEEP_MUSIC_ON, "AirPlay 音乐", Icons.Filled.MusicNote,
+                    "1 分钟自动暗屏仍可在音乐页单独设置")
+                val minutes by vm.pref(Prefs.STATIC_SCREEN_MINUTES).collectAsState()
+                CastButton("静态画面保护", Icons.Rounded.Bedtime, Modifier.fillMaxWidth(),
+                    detail = "画面静止后自动暗屏，按任意键唤回",
+                    trailing = if (minutes == 0) "关" else "$minutes 分钟") {
+                    val delays = Prefs.STATIC_SCREEN_DELAYS
+                    vm.set(Prefs.STATIC_SCREEN_MINUTES, delays[(delays.indexOf(minutes) + 1) % delays.size])
+                }
             }
             Page.DEVICES -> {
                 CastButton("防抢投", Icons.Rounded.Devices, first,
@@ -549,6 +572,16 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             else -> Unit
         }
     }
+}
+
+@Composable
+private fun ScreenChoice(
+    vm: MainViewModel, setting: BoolPref, title: String, icon: ImageVector, detail: String,
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
+    val enabled by vm.pref(setting).collectAsState()
+    CastButton(title, icon, modifier, detail = detail,
+        trailing = if (enabled) "常亮" else "跟随系统") { vm.set(setting, !enabled) }
 }
 
 @Composable

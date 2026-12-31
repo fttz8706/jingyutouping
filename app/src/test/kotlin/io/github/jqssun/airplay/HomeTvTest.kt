@@ -135,6 +135,70 @@ class HomeTvTest {
         compose.onNodeWithText("更多工具").assertIsFocused()
     }
 
+    @Test fun screenChoicesAndStaticProtectionAreIndependentAndReachableByRemote() = launchTv { tv ->
+        val prefs = app.getSharedPreferences(Prefs.NAME, 0)
+        val minutes = Prefs.STATIC_SCREEN_MINUTES
+        assertEquals(5, prefs[minutes])
+        assertFalse(minutes.restart)
+        assertFalse(minutes.write(prefs, 7))
+        prefs.edit().putInt(minutes.key, 7).apply()
+        assertEquals(5, prefs[minutes])
+
+        click("设置")
+        click("更多工具")
+        key("手机工具    ·    统一扫码", Key.DirectionDown)
+        key("播放视频直链", Key.DirectionDown)
+        key("DLNA 接收    ·    试用", Key.DirectionDown)
+        key("本地播放免打扰", Key.DirectionDown)
+        key("离开后保留接收", Key.DirectionDown)
+        key("投屏结束返回桌面", Key.DirectionDown)
+        key("常亮与画面保护", Key.DirectionCenter)
+        val choices = listOf(
+            "镜像与 AirPlay 视频" to Prefs.KEEP_SCREEN_ON,
+            "本地与网络视频" to Prefs.KEEP_VIDEO_ON,
+            "照片轮播" to Prefs.KEEP_PHOTOS_ON,
+            "AirPlay 音乐" to Prefs.KEEP_MUSIC_ON
+        )
+        for ((label, setting) in choices) {
+            assertTrue(prefs[setting])
+            assertFalse(setting.restart)
+            compose.onNode(hasText(label) and hasText("常亮")).assertIsFocused().assertIsDisplayed()
+            key(label, Key.DirectionCenter)
+            compose.onNode(hasText(label) and hasText("跟随系统")).assertIsFocused().assertIsDisplayed()
+            assertFalse(prefs[setting])
+            key(label, Key.DirectionDown)
+        }
+        val protection = "静态画面保护"
+        for (value in listOf(10, 15, 0, 5)) {
+            key(protection, Key.DirectionCenter)
+            val label = if (value == 0) "关" else "$value 分钟"
+            compose.onNode(hasText(protection) and hasText(label)).assertIsFocused().assertIsDisplayed()
+            assertEquals(value, prefs[minutes])
+        }
+        back(tv)
+        compose.onNodeWithText("常亮与画面保护").assertIsFocused().assertIsDisplayed()
+        key("常亮与画面保护", Key.DirectionCenter)
+        for ((label, _) in choices) compose.onNode(hasText(label) and hasText("跟随系统")).assertExists()
+        back(tv)
+        back(tv)
+        compose.onNodeWithText("更多工具").assertIsFocused()
+    }
+
+    @Test fun musicInheritsThePreviousAirPlayChoiceOnlyOnce() {
+        val prefs = app.getSharedPreferences(Prefs.NAME, 0)
+        Prefs.KEEP_SCREEN_ON.write(prefs, false)
+        launchTv {
+            assertFalse(prefs[Prefs.KEEP_MUSIC_ON])
+            assertTrue(prefs[Prefs.KEEP_VIDEO_ON])
+            assertTrue(prefs[Prefs.KEEP_PHOTOS_ON])
+            Prefs.KEEP_SCREEN_ON.write(prefs, true)
+        }
+        launchTv {
+            assertTrue(prefs[Prefs.KEEP_SCREEN_ON])
+            assertFalse(prefs[Prefs.KEEP_MUSIC_ON])
+        }
+    }
+
     @Test fun openingLibraryOrUploadScreenSpendsThePendingHomeReturn() = launchTv { tv ->
         val vm = ViewModelProvider(tv)[MainViewModel::class.java]
         val receiver = Robolectric.buildService(AirPlayService::class.java).create()

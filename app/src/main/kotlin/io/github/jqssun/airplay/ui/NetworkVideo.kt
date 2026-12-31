@@ -239,6 +239,7 @@ private fun NetworkPlayer(request: VideoRequest, session: NetworkSession, state:
             player = null
         }
     }
+    VideoScreenOn(player)
     LaunchedEffect(player, state.paused, state.seekTo, state.mute, state.volume) {
         val p = player ?: return@LaunchedEffect
         p.volume = if (state.mute) 0f else state.volume / 100f
@@ -265,10 +266,9 @@ private fun NetworkPlayer(request: VideoRequest, session: NetworkSession, state:
         }.focusable(), contentAlignment = Alignment.Center) {
         AndroidView(factory = { ctx -> PlayerView(ctx).apply {
             useController = false
-            keepScreenOn = true
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        } }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null; it.keepScreenOn = false },
+        } }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null },
             update = { it.player = player })
         if (state.buffering) CircularProgressIndicator()
         if (visible || state.buffering) {

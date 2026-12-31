@@ -124,6 +124,7 @@ internal fun ClipPlayback(file: File, restart: () -> Unit) {
             player = null
         }
     }
+    VideoScreenOn(player)
     LaunchedEffect(player, hint, playing) {
         val p = player ?: return@LaunchedEffect
         if (!hint || !playing) return@LaunchedEffect
