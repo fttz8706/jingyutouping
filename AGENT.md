@@ -4,8 +4,8 @@
 
 ## 接手先看
 
-1. 运行 `git status --short --branch`，保留已有改动。2.3 在 `feature/2.3-cast-experience` 开发，基于 `feature/2.2-daily-use` 的 `2d3ad9c`。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
-2. 从 [README](README.md) 区分 2.3 开发功能和 2.2 试用包。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
+1. 运行 `git status --short --branch`，保留已有改动。2.4 在 `feature/2.4-home-cinema` 开发，基于 `feature/2.3-cast-experience` 的 `201884b`。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
+2. 从 [README](README.md) 区分 2.4、2.3 开发功能和 2.2 试用包。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
 3. [2.1 验证记录](docs/home-experience-verification.md) 包含自动化结果。Redmi 电视、iPhone 和 Mac 的家庭网络联机验收仍待完成，尤其是 DLNA 兼容性。
 
 ## 从哪里读代码
@@ -24,6 +24,7 @@
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
+| 影视海报墙 | `library/PosterFile.kt` 只匹配本次目录列出的图片。`SmbLibrary.posterBytes` 核对会话与文件，`ui/PosterImages.kt` 限制并发、解码和缓存，`ui/PosterGrid.kt` 管四列焦点。列表和队列不取图，片名不外发。 |
 | 记住 Mac 登录 | `ui/LoginOptions.kt` 处理保存、使用和忘记。`library/LoginVault.kt` 用 Android Keystore 加密，`LibraryStore` 将随机记录编号关联到确切收藏。每次复用先由用户核对原 Mac，`SmbLibrary` 在每次认证前检查授权和服务器标识。GUID 只能检测变化，不能用来自动登录。 |
 | 跨目录继续观看 | `ui/LibraryShelves.kt` 的 `RecentBrowser` 默认只看本目录。用户主动查看收藏后，`library/FavoriteHistory.kt` 仅重读当前登录同一 IP 的收藏。选片先复查目录和文件，切目录清空临时队列。 |
 | Mac 地址变更 | `ui/FavoriteAddressPicker.kt` 展示候选并核对新旧 IP。`LibraryContent` 在用户重新登录并读到原目录后调用 `LibraryStore.updateFavoriteAddress`。只改指定收藏，设备名和目录可读性均不能证明设备身份，不迁移播放数据。 |
