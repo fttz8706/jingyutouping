@@ -2,7 +2,7 @@
 
 当前试用包为 **2.2.0-alpha2**，包含日常使用的全部 10 项首版功能。请安装 `JingyuCast-2.2.0-alpha2.apk`，版本码 16。见[升级与试用清单](docs/daily-use-verification.md)和[开发进度](todo.md#日常使用)。尚未发布 GitHub Release。
 
-**2.3 开发中**　实时和历史投屏报告已增加网络变化与播放中缓冲统计。选择「性能趋势」可查看最近 60 秒的曲线。可按场景设置常亮和静态画面保护，也可开启投屏结束后自动返回电视桌面。当前 2.2 试用包尚未包含这些功能。[镜像音画测量](docs/mirror-sync-study.md)仍需外录验证，音画微调继续使用遥控器。
+**2.3 开发中**　实时和历史投屏报告已增加网络变化与播放中缓冲统计。选择「性能趋势」可查看最近 60 秒的曲线。可选择[电影、办公、游戏预设](#23-镜像预设)，按场景设置常亮和静态画面保护，也可开启投屏结束后自动返回电视桌面。当前 2.2 试用包尚未包含这些功能。[镜像音画测量](docs/mirror-sync-study.md)仍需外录验证，音画微调继续使用遥控器。
 
 [2.1 家庭播放指南](docs/JingyuCast-Home.pdf) · [网页版指南](docs/home-experience.html) · [验证记录与真机清单](docs/home-experience-verification.md)
 
@@ -19,6 +19,20 @@
 [设备切换指南](docs/JingyuCast-Devices.pdf) · [设备管理验证](docs/devices-verification.md) · [局域网诊断预览](docs/diagnostics-mobile.png) · [音乐睡眠指南](docs/JingyuCast-Music.pdf) · [音乐测试记录](docs/music-verification.md) · [照片轮播指南](docs/JingyuCast-Album.pdf) · [相册测试记录](docs/album-verification.md) · [家庭媒体库指南](docs/JingyuCast-Library.pdf) · [手机遥控界面](docs/remote-mobile.png) · [投屏使用指南](docs/JingyuCast-Guide.pdf) · [测试记录与真机验收](docs/verification.md) · [音画校准视频（20 秒）](docs/JingyuCast-Sync.mp4) · [照片发送界面](docs/album-mobile.png)
 
 把 Redmi 电视变成局域网内的 AirPlay 接收端。**只在电视上安装 APK**。iPhone、Mac Pro、Mac mini 使用控制中心或浏览器，使用原有投屏功能无需应用账号或云端中转。
+
+## 2.3 镜像预设
+
+在电视首页选择 **画质 → 使用预设**。上下键查看各项参数，按确认键保存。初次使用沿用原设置。切换前请结束当前连接、配对或待播放请求。等电视重新就绪后，再从 iPhone 或 Mac 发起镜像。
+
+| 预设 | 镜像上限 | 流畅保护 | 断开后自动调档 | 音频缓冲目标 |
+| --- | --- | --- | --- | --- |
+| 电影 | 1080p · 30 帧 | 开 | 开，最低可降到 720p | P95 |
+| 办公 | 1080p · 30 帧 | 开 | 关，保留文字演示的画质上限 | P95 |
+| 游戏 | 1080p · 60 帧 | 关 | 关 | P90 |
+
+三个预设都使用自动编码选择。分辨率和帧率是下次连接时的协商上限，游戏预设不保证低延迟。流畅保护和自动音频缓冲在接收器空闲时更新。P95 和 P90 表示音频缓冲参考的到达延迟分位数，音乐接收也使用这项设置。原有音画校准值会保留，镜像中按下键仍可微调本次画面延时。
+
+选择 **恢复自定义** 可取回切换前的画质、编码、缓冲和自动策略。关闭应用再打开仍保留上次选择。若已开启一次兼容试用，下一次镜像优先使用 720p、30 帧和 H.264，试用结束后回到所选设置。
 
 ## 2.2 开发中
 
