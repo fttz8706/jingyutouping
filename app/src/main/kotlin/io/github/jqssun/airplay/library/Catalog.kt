@@ -41,7 +41,7 @@ internal fun validName(name: String) = name.length in 1..255 && name.isNotBlank(
     !name.startsWith('.') && !name.endsWith('.') && !name.endsWith(' ') &&
     name.none { it.isISOControl() || it in "\\/:*?\"<>|@" }
 
-internal data class Entry(val name: String, val directory: Boolean, val size: Long, val modified: Long) {
+internal data class Entry(override val name: String, val directory: Boolean, val size: Long, val modified: Long) : LibraryItem {
     init { require(validName(name) && size >= 0L) }
     val extension get() = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
     val isVideo get() = !directory && size > 0 && extension in VIDEO
@@ -106,10 +106,12 @@ internal class Catalog(entries: List<Entry>, val limited: Boolean = false) {
         if (a.directory != b.directory) b.directory.compareTo(a.directory)
         else episodeOrder(a.name, b.name)
     }
+    val series = SeriesIndex(items, limited)
+
     fun next(current: Entry): Entry? {
         val index = items.indexOf(current)
         if (limited || index < 0 || !current.isVideo) return null
-        return items.getOrNull(index + 1)
+        return series.next(current, items.getOrNull(index + 1))
     }
 }
 

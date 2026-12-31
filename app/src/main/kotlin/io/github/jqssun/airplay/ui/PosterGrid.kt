@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,7 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jqssun.airplay.library.Entry
+import io.github.jqssun.airplay.library.LibraryItem
 import io.github.jqssun.airplay.library.MovieQueue
+import io.github.jqssun.airplay.library.SeriesGroup
+import io.github.jqssun.airplay.library.SeriesIndex
 import io.github.jqssun.airplay.library.clockTime
 import io.github.jqssun.airplay.ui.theme.Apricot
 import io.github.jqssun.airplay.ui.theme.Ink
@@ -43,10 +47,10 @@ private const val POSTER_COLUMNS = 4
 
 @Composable
 internal fun PosterGrid(
-    entries: List<Entry>, initialIndex: Int, target: FocusRequester,
+    entries: List<LibraryItem>, initialIndex: Int, target: FocusRequester,
     queue: MovieQueue, suggested: Entry?, progress: (Entry) -> Pair<Long, Boolean>,
-    image: @Composable (Entry) -> Bitmap?, onFocus: (Int) -> Unit,
-    onOpen: (Entry) -> Unit, onToggle: (Entry) -> Unit
+    series: SeriesIndex, image: @Composable (LibraryItem) -> Bitmap?, onFocus: (Int) -> Unit,
+    onOpen: (LibraryItem) -> Unit, onToggle: (Entry) -> Unit
 ) {
     val scroll = rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
     // A row beyond the viewport may not exist yet. Materialize it before moving focus
@@ -72,10 +76,11 @@ internal fun PosterGrid(
         itemsIndexed(entries) { index, item ->
             key(item) {
                 var focused by remember { mutableStateOf(false) }
+                val file = item as? Entry
                 val (saved, finished) = remember(progress, item) {
-                    if (item.directory) 0L to false else progress(item)
+                    if (file?.isVideo == true) progress(file) else 0L to false
                 }
-                val position = queue.entries.indexOf(item)
+                val position = if (file == null) -1 else queue.entries.indexOf(file)
                 val shape = RoundedCornerShape(12.dp)
                 Box(Modifier.fillMaxWidth().aspectRatio(.70f)
                     .thenIf(index == initialIndex) { focusRequester(target) }
@@ -94,19 +99,24 @@ internal fun PosterGrid(
                             }
                             return@onPreviewKeyEvent true
                         }
-                        if (!item.isVideo || event.key != Key.Menu) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onToggle(item)
+                        if (file?.isVideo != true || event.key != Key.Menu) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onToggle(file)
                         true
                     }
                     .clip(shape)
                     .border(if (focused) 3.dp else 1.dp, if (focused) Apricot else Color(0x26ffffff), shape)
                     .clickable { onOpen(item) }
                 ) {
-                    val poster = if (item.directory) null else image(item)
-                    if (poster == null) PosterPlaceholder(item.directory)
+                    val poster = if (file?.directory == true) null else image(item)
+                    if (poster == null) PosterPlaceholder(file?.directory == true, item is SeriesGroup)
                     else Image(remember(poster) { poster.asImageBitmap() }, null,
                         Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                    if (position >= 0) Text("队列 ${position + 1}", modifier = Modifier.padding(8.dp)
+                    val badge = when {
+                        item is SeriesGroup -> "选集"
+                        position >= 0 -> "队列 ${position + 1}"
+                        else -> null
+                    }
+                    if (badge != null) Text(badge, modifier = Modifier.padding(8.dp)
                         .background(Apricot, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                         color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -115,14 +125,18 @@ internal fun PosterGrid(
                         Text(item.name, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            val detail = when {
-                                item.directory -> "文件夹"
-                                item == suggested -> "推荐下一集"
-                                finished -> "已看完"
-                                saved > 0 -> "继续观看"
-                                else -> item.extension.uppercase()
+                            val detail = when (item) {
+                                is SeriesGroup -> item.summary
+                                is Entry -> when {
+                                    item.directory -> "文件夹"
+                                    item == suggested -> "推荐下一集"
+                                    finished -> "已看完"
+                                    saved > 0 -> "继续观看"
+                                    else -> series.episode(item)?.label ?: item.extension.uppercase()
+                                }
                             }
-                            Text(detail, fontSize = 11.sp, color = if (item == suggested || saved > 0) Apricot else Mist)
+                            Text(detail, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (item == suggested || saved > 0) Apricot else Mist)
                             if (saved > 0) Text(clockTime(saved), fontSize = 11.sp, color = Mist)
                         }
                     }
@@ -133,7 +147,7 @@ internal fun PosterGrid(
 }
 
 @Composable
-private fun PosterPlaceholder(directory: Boolean) {
+private fun PosterPlaceholder(directory: Boolean, series: Boolean) {
     val tint = if (directory) Color(0xff71514b) else Color(0xff315879)
     Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tint, Ink))).padding(bottom = 30.dp),
         contentAlignment = Alignment.Center) {
@@ -145,6 +159,8 @@ private fun PosterPlaceholder(directory: Boolean) {
                 Box(Modifier.align(Alignment.BottomCenter).size(48.dp, 26.dp)
                     .background(Color(0xffffddbe), RoundedCornerShape(4.dp)))
             }
+        } else if (series) {
+            Icon(Icons.AutoMirrored.Rounded.List, null, Modifier.size(44.dp), tint = Mist)
         } else {
             Icon(Icons.Rounded.Movie, "暂无海报", Modifier.size(44.dp), tint = Mist)
         }

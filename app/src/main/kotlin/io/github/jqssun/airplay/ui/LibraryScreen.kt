@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -88,7 +89,7 @@ internal fun LibraryContent(
     val folder = current
     val original = updating
     val catalog = listing
-    var directoryFocus by remember(catalog) { mutableStateOf<String?>(null) }
+    val cursor = remember(session, folder) { DirectoryCursor() }
     // A favorites refresh can invalidate the listing we came from, even when other shares still work.
     var recentCatalog by remember(session, folder, catalog) { mutableStateOf(catalog) }
     var refreshingCurrent by remember(session, folder, catalog) { mutableStateOf(false) }
@@ -335,7 +336,7 @@ internal fun LibraryContent(
             }
             else -> key(queueOnly) {
                 // Capture the cursor only when entering the browser. Scrolling must not refocus a row.
-                val initial = remember(catalog) { selection ?: directoryFocus.takeUnless { queueOnly } }
+                val initial = remember(catalog) { selection ?: cursor.file.takeUnless { queueOnly } }
                 LibraryBrowser(folder, catalog, store, session.account, initial, autoplay, folder in favorites,
                 queue, queueOnly,
                 onQueue = {
@@ -355,9 +356,9 @@ internal fun LibraryContent(
                     } else if (favorites.size < LibraryStore.MAX_FOLDERS) saveFavorites(favorites + folder)
                 },
                 onAutoplay = { autoplay = !autoplay; store.autoplay = autoplay },
-                onRefresh = { go(folder, directoryFocus ?: selection) }, onUp = ::up, onClose = ::disconnect,
-                full = favorites.size >= LibraryStore.MAX_FOLDERS, onRecent = { selection = directoryFocus; recentOnly = true },
-                onDirectoryFocus = { directoryFocus = it.name },
+                onRefresh = { go(folder, cursor.file) }, onUp = ::up, onClose = ::disconnect,
+                full = favorites.size >= LibraryStore.MAX_FOLDERS, onRecent = { selection = cursor.file; recentOnly = true },
+                cursor = cursor,
                 loginSession = session.takeIf { ip == loginIp }, disconnectOnUnpin = folder == savedSource)
             }
         }
@@ -504,6 +505,24 @@ internal fun ShareForm(
     }
 }
 
+// Keep the display choice and focus while playing or checking the queue, never across logins.
+internal class DirectoryCursor {
+    var filesOnly by mutableStateOf(false)
+    var file: String? = null
+        private set
+    var series: String? = null
+        private set
+
+    fun focus(item: LibraryItem) {
+        file = (item as? Entry)?.name
+        series = (item as? SeriesGroup)?.name
+    }
+}
+
+internal val SeriesGroup.summary get() = "电视剧  ·  ${seasons}季 ${episodes}集"
+
+internal val EpisodeName.label get() = if (special) "特别篇" else "第${season}季 第${episode}集"
+
 @Composable
 internal fun LibraryBrowser(
     folder: Folder, catalog: Catalog, store: LibraryStore, account: String,
@@ -513,7 +532,7 @@ internal fun LibraryBrowser(
     onRefresh: () -> Unit, onUp: () -> Unit, onClose: () -> Unit,
     full: Boolean = false, onRecent: () -> Unit = {},
     loginSession: SmbLibrary? = null, disconnectOnUnpin: Boolean = false,
-    onDirectoryFocus: (Entry) -> Unit = {}
+    cursor: DirectoryCursor = remember(folder, account, catalog) { DirectoryCursor() }
 ) {
     val target = remember { FocusRequester() }
     var arranging by remember { mutableStateOf(false) }
@@ -521,7 +540,19 @@ internal fun LibraryBrowser(
     LaunchedEffect(folder, account, catalog, queue) {
         suggested = withContext(Dispatchers.Default) { store.suggested(folder, account, catalog, queue) }
     }
-    val entries = if (queueOnly) queue.entries else catalog.items
+    val series = catalog.series
+    val filesOnly = !queueOnly && cursor.filesOnly && series.hasGroups
+    var group by remember(catalog, selection, queueOnly) {
+        val selected = catalog.items.firstOrNull { it.name == selection }
+        mutableStateOf(if (queueOnly || filesOnly) null else selected?.let(series::group))
+    }
+    val openedGroup = group
+    val entries: List<LibraryItem> = when {
+        queueOnly -> queue.entries
+        filesOnly -> catalog.items
+        openedGroup != null -> openedGroup.files
+        else -> series.root
+    }
     var posterView by remember(store) { mutableStateOf(store.posterView) }
     val grid = posterView && !queueOnly
     val progress: (Entry) -> Pair<Long, Boolean> = remember(store, folder, account) {
@@ -533,7 +564,9 @@ internal fun LibraryBrowser(
     var searching by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
     var playlists by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
     var directoryIndex by remember(catalog, selection, queueOnly) {
-        mutableIntStateOf(entries.indexOfFirst { it.name == selection }.coerceAtLeast(0))
+        mutableIntStateOf(entries.indexOfFirst {
+            if (it is SeriesGroup) selection == null && it.name == cursor.series else it.name == selection
+        }.coerceAtLeast(0))
     }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) {
@@ -542,7 +575,37 @@ internal fun LibraryBrowser(
     fun focused(index: Int) {
         if (searching) return
         directoryIndex = index
-        if (!queueOnly) onDirectoryFocus(entries[index])
+        if (!queueOnly) cursor.focus(entries[index])
+    }
+    fun leaveGroup() {
+        if (openedGroup == null) return
+        notice = null
+        directoryIndex = series.root.indexOf(openedGroup).coerceAtLeast(0)
+        group = null
+    }
+    fun switchGrouping() {
+        notice = null
+        val file = when (val old = entries.getOrNull(directoryIndex) ?: return) {
+            is Entry -> old
+            is SeriesGroup -> old.files.first()
+        }
+        directoryIndex = if (filesOnly) {
+            series.root.indexOf(series.group(file) ?: file)
+        } else {
+            catalog.items.indexOf(file)
+        }.coerceAtLeast(0)
+        group = null
+        cursor.filesOnly = !filesOnly
+    }
+    val open: (LibraryItem) -> Unit = { item ->
+        when (item) {
+            is Entry -> onOpen(item)
+            is SeriesGroup -> {
+                notice = null
+                directoryIndex = 0
+                group = item
+            }
+        }
     }
     // The menu action must capture the current queue even when focus stays on one card.
     val toggle: (Entry) -> Unit = { item ->
@@ -554,27 +617,34 @@ internal fun LibraryBrowser(
         }
     }
     @Composable
-    fun rows(entries: List<Entry>, scroll: LazyListState, target: FocusRequester, index: Int) {
+    fun rows(entries: List<LibraryItem>, scroll: LazyListState, target: FocusRequester, index: Int) {
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(entries) { i, item ->
+            itemsIndexed(entries) { i, rowItem ->
+                val row = Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
+                    .onFocusChanged { if (it.isFocused) focused(i) }
+                if (rowItem is SeriesGroup) {
+                    CastButton(rowItem.name, Icons.AutoMirrored.Rounded.List, row,
+                        detail = "${rowItem.summary}    ·    ${rowItem.files.size} 个文件",
+                        trailing = if (suggested in rowItem.files) "推荐下一集" else "选集") { open(rowItem) }
+                    return@itemsIndexed
+                }
+                val item = rowItem as Entry
                 val (saved, finished) = remember(item, progress) {
                     if (item.directory) 0L to false else progress(item)
                 }
                 CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
-                    Modifier.fillMaxWidth().thenIf(i == index) { focusRequester(target) }
-                        .onFocusChanged { if (it.isFocused) focused(i) }
-                        .onPreviewKeyEvent { event ->
-                            if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
-                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                                if (arranging) {
-                                    notice = "已移到最后"
-                                    onQueue(queue.move(item, entries.lastIndex))
-                                } else toggle(item)
-                            }
-                            true
-                        },
+                    row.onPreviewKeyEvent { event ->
+                        if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                            if (arranging) {
+                                notice = "已移到最后"
+                                onQueue(queue.move(item, entries.lastIndex))
+                            } else toggle(item)
+                        }
+                        true
+                    },
                     trailing = queue.entries.indexOf(item).takeIf { it >= 0 }?.let { "队列 ${it + 1}" },
-                    detail = when {
+                    detail = (series.episode(item)?.let { "${it.label}    ·    " } ?: "") + when {
                         item.directory -> "文件夹"
                         item == suggested -> "推荐下一集" + if (saved > 0) "    ·    ${clockTime(saved)}" else ""
                         finished -> "已看完"
@@ -609,11 +679,12 @@ internal fun LibraryBrowser(
         }
         return
     }
+    BackHandler(enabled = openedGroup != null) { leaveGroup() }
     // A result may have a different position from its original row. Restore the directory cursor.
-    val index = remember(catalog, selection, grid, queueOnly) {
+    val index = remember(catalog, selection, grid, queueOnly, openedGroup, filesOnly) {
         directoryIndex.coerceAtMost(entries.lastIndex.coerceAtLeast(0))
     }
-    LaunchedEffect(catalog, selection, grid, queueOnly) { target.requestFocusUntilLanded() }
+    LaunchedEffect(catalog, selection, grid, queueOnly, openedGroup, filesOnly) { target.requestFocusUntilLanded() }
     Row(Modifier.fillMaxSize().onPreviewKeyEvent {
         if (queueOnly || it.key != Key.Search) false
         else {
@@ -633,6 +704,10 @@ internal fun LibraryBrowser(
                 posterView = !posterView
                 store.posterView = posterView
             }
+            if (!queueOnly && series.hasGroups) CastButton(if (filesOnly) "按剧分组" else "全部文件",
+                Icons.AutoMirrored.Rounded.List, Modifier.fillMaxWidth()) { switchGrouping() }
+            if (openedGroup != null) CastButton("返回剧集目录", Icons.Rounded.ChevronRight,
+                Modifier.fillMaxWidth()) { leaveGroup() }
             if (!queueOnly) CastButton("继续观看", Icons.Rounded.PlayArrow,
                 Modifier.fillMaxWidth(), onClick = onRecent)
             CastButton(if (queueOnly) "返回影片目录" else "播放队列  ·  ${queue.entries.size}",
@@ -671,10 +746,15 @@ internal fun LibraryBrowser(
             CastButton("断开连接", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(), onClick = onClose)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (queueOnly) "播放队列  ·  按当前顺序" else folder.label, color = Apricot, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(when {
+                queueOnly -> "播放队列  ·  按当前顺序"
+                openedGroup != null -> "${openedGroup.name}    ·    ${openedGroup.summary}"
+                else -> folder.label
+            }, color = Apricot, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(notice ?: when {
                 queueOnly && arranging -> "确认键移到最前    ·    右键移到最后    ·    左侧完成排序"
                 queueOnly -> "确认键播放    ·    右键移出    ·    返回键查看目录"
+                openedGroup != null -> "确认键播放    ·    ${if (grid) "菜单键" else "右键"}加入或移出队列    ·    返回键查看目录"
                 grid && catalog.limited -> "目录过大，已暂停默认连播。按菜单键可手动排队。"
                 grid -> "${entries.size} 项    ·    方向键选片    ·    确认键打开    ·    菜单键加入或移出队列"
                 catalog.limited -> "目录过大，已暂停默认连播。按右键可手动排队。"
@@ -685,12 +765,20 @@ internal fun LibraryBrowser(
                 Spacer(Modifier.height(72.dp))
                 Note("此目录没有可播放的影片。可浏览 MP4、M4V、MOV、MKV 和 WebM 文件。")
             }
-            key(folder, account, catalog, grid) {
+            key(folder, account, catalog, grid, openedGroup, filesOnly) {
                 if (grid) {
                     val images = rememberPosterImages(loginSession?.takeIf { it.account == account }, folder)
-                    PosterGrid(entries, index, target, queue, suggested, progress,
-                        image = { posterBitmap(images, catalog.poster(it)) },
-                        onFocus = { focused(it) }, onOpen = onOpen, onToggle = toggle)
+                    PosterGrid(entries, index, target, queue, suggested, progress, series,
+                        image = { item ->
+                            val cover = remember(item) {
+                                when (item) {
+                                    is SeriesGroup -> item.files.firstNotNullOfOrNull(catalog::poster)
+                                    is Entry -> catalog.poster(item)
+                                }
+                            }
+                            posterBitmap(images, cover)
+                        },
+                        onFocus = { focused(it) }, onOpen = open, onToggle = toggle)
                 } else rows(entries, rememberLazyListState(index), target, index)
             }
         }
