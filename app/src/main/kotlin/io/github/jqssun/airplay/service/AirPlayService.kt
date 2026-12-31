@@ -68,6 +68,7 @@ import io.github.jqssun.airplay.renderer.MirrorHealth
 import io.github.jqssun.airplay.renderer.MirrorLimit
 import io.github.jqssun.airplay.renderer.MirrorQuality
 import io.github.jqssun.airplay.renderer.MirrorReport
+import io.github.jqssun.airplay.renderer.mirrorSettings
 import io.github.jqssun.airplay.viewmodel.DebugInfo
 import java.net.NetworkInterface
 import java.security.SecureRandom
@@ -474,7 +475,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             }
         }
         lifecycleScope.launch {
-            prefs.observe { this[Prefs.MIRROR_PROTECT] }.collect { videoRenderer.protect = it }
+            prefs.observe { mirrorSettings().protect }.collect { videoRenderer.protect = it }
         }
         lifecycleScope.launch {
             casting.collectLatest { session ->
@@ -529,7 +530,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 .debounce(SERVER_RESTART_DEBOUNCE_MS)
                 .collect { owner ->
                     if (startupJob !== owner || _serverState.value != ServerState.RUNNING) return@collect
-                    if (_connectionCount.value > 0) pendingSettings = true else _restartServer()
+                    pendingSettings = true
+                    _mainHandler.removeCallbacks(applyWhenIdle)
+                    applyWhenIdle.run()
                 }
         }
     }
@@ -624,9 +627,12 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         }
     }
 
+    internal fun canChangeMirrorSettings(): Boolean =
+        _connectionCount.value == 0 && localOwner == null && casting.value == null && prompt.value == null &&
+            !videoSessionPending() && !videoPlaybackActive.value && !mirroringActive.value && !audioOnly.value
+
     internal fun setCompatibilityOnce(enable: Boolean): Boolean {
-        if (_serverState.value != ServerState.RUNNING || _connectionCount.value > 0 ||
-            localOwner != null || casting.value != null || prompt.value != null || videoSessionPending()) return false
+        if (_serverState.value != ServerState.RUNNING || !canChangeMirrorSettings()) return false
         trial.value = enable
         trialUsed = false
         _restartServer()
@@ -682,20 +688,27 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         }
     }
 
+    private fun applyPendingSettings() {
+        // A PIN or video poll may have arrived during the debounce, even before
+        // connectionCount changed. Opening a socket cancels this retry until disconnect.
+        if (!hostVisible && !keepInBackground) return
+        if (canChangeMirrorSettings()) _restartServer()
+        else _mainHandler.postDelayed(applyWhenIdle, VIDEO_POLL_PENDING_TIMEOUT_MS)
+    }
+
     private val applyWhenIdle = Runnable {
-        if (_connectionCount.value != 0 || nativeHandle == 0L || _serverState.value != ServerState.RUNNING)
-            return@Runnable
+        if (_connectionCount.value != 0 || _serverState.value != ServerState.RUNNING) return@Runnable
         if (trialUsed) {
             trial.value = false
             trialUsed = false
-            if (hostVisible || keepInBackground) _restartServer()
-            return@Runnable
+            // Returning from Home before stopWhenIdle runs must restore the saved profile.
+            pendingSettings = true
         }
         if (pendingSettings) {
-            if (hostVisible) _restartServer()
+            applyPendingSettings()
             return@Runnable
         }
-        if (trial.value || !prefs[Prefs.AUTO_QUALITY]) return@Runnable
+        if (nativeHandle == 0L || !receiverMirror.automatic) return@Runnable
         val next = mirrorQuality.idle(connectionGeneration.get()) ?: return@Runnable
         val (w, h) = videoRenderer.maxResolution()
         NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", next.fps)
@@ -735,12 +748,13 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     private var startupJob: Job? = null
     private val hardwareAddress by lazy { getHwAddr() }
 
-    private val receiverFps get() = if (trial.value) 30 else prefs[Prefs.MAX_FPS]
+    private val receiverMirror get() = prefs.mirrorSettings(trial.value)
 
     private fun startSettings(): StartSettings {
-        val (w, h) = _displaySize(clamp = false)
+        val mirror = receiverMirror
+        val (w, h) = _displaySize(mirror.size, clamp = false)
         return StartSettings(prefs[Prefs.SERVER_NAME], prefs[Prefs.ALLOW_NEW_CONN], prefs[Prefs.REQUIRE_PIN],
-            DecoderSelector.Request(w, h, receiverFps, if (trial.value) false else Prefs.forced(prefs[Prefs.H265])))
+            DecoderSelector.Request(w, h, mirror.fps, Prefs.forced(mirror.codec)))
     }
 
     // No listener, multicast lock or wake lock is acquired on the worker. Only a complete,
@@ -820,14 +834,16 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         }
         nsdManager = NsdServiceManager(this, diagnostics::network) { discovery.value = it }
         nsdManager?.acquireMulticastLock()
+        // Attach with the saved profile even before the debounced audio observer fires.
+        audioRenderer.updateConfig(readAudioConfig(prefs))
         audioRenderer.attachEngine(nativeHandle)
 
         // apply settings from preferences
-        val maxFps = receiverFps
-        mirrorQuality = MirrorQuality(if (!trial.value && prefs[Prefs.AUTO_QUALITY])
-            MirrorLimit.ceiling(prefs[Prefs.RESOLUTION], maxFps) else null)
+        val mirror = receiverMirror
+        val maxFps = mirror.fps
+        mirrorQuality = MirrorQuality(if (mirror.automatic) MirrorLimit.ceiling(mirror.size, maxFps) else null)
         mirrorReport = MirrorReport(mirrorQuality.current)
-        videoRenderer.protect = prefs[Prefs.MIRROR_PROTECT]
+        videoRenderer.protect = mirror.protect
         val overscanned = prefs[Prefs.OVERSCANNED]
         val audioLatencyMs = prefs[Prefs.AUDIO_LATENCY_MS]
         val h265 = videoRenderer.selectDecoders(decoders)
@@ -857,7 +873,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
         // set display params
         lastOrientation = resources.configuration.orientation
-        val (w, h) = _displaySize()
+        val (w, h) = _displaySize(mirror.size)
         videoRenderer.setResolution(w, h)
         _videoResolution.value = "${w}x${h}"
         _videoAspect.value = w.toFloat() / h
@@ -900,11 +916,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         log("Server started on port $port")
     }
 
-    private fun _orientationFollowsDevice(): Boolean =
-        prefs[Prefs.RESOLUTION] == Prefs.AUTO
-
-    private fun _displaySize(clamp: Boolean = true): Pair<Int, Int> {
-        val res = if (trial.value) "1280x720" else prefs[Prefs.RESOLUTION]
+    private fun _displaySize(res: String, clamp: Boolean = true): Pair<Int, Int> {
         val portrait = when (res) {
             Prefs.PORTRAIT -> true
             Prefs.LANDSCAPE -> false
@@ -927,9 +939,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         if (newConfig.orientation == lastOrientation) return
         lastOrientation = newConfig.orientation
         if (nativeHandle == 0L || _serverState.value != ServerState.RUNNING) return
-        if (!_orientationFollowsDevice()) return
-        val (w, h) = _displaySize()
-        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, receiverFps)
+        val mirror = receiverMirror
+        if (mirror.size != Prefs.AUTO) return
+        val (w, h) = _displaySize(mirror.size)
+        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, mirror.fps)
         log("Advertising ${w}x${h} from next session")
     }
 

@@ -3,6 +3,7 @@ package io.github.jqssun.airplay
 import android.content.SharedPreferences
 import android.media.MediaFormat
 import androidx.core.content.edit
+import io.github.jqssun.airplay.renderer.MirrorPreset
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -88,6 +89,7 @@ object Prefs {
     val LOW_LATENCY = bool("low_latency", false)
     val OPERATING_RATE = tri("operating_rate", restart = true)
     val SCHEDULED_OUTPUT_BUFFER_RELEASE = bool("scheduled_output_buffer_release", false, restart = true)
+    val MIRROR_PRESET = str("mirror_preset", "", restart = true) { it.isEmpty() || MirrorPreset.from(it) != null }
     val MIRROR_PROTECT = bool("mirror_protect", true)
     val AUTO_QUALITY = bool("mirror_auto_quality", false, restart = true)
     val AUDIO_AUTO_BUFFER = bool("audio_auto_buffer", true)

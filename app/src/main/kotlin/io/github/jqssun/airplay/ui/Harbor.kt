@@ -33,19 +33,15 @@ import io.github.jqssun.airplay.BoolPref
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.discovery.QuickTask
 import io.github.jqssun.airplay.R
+import io.github.jqssun.airplay.renderer.MirrorPreset
+import io.github.jqssun.airplay.renderer.Quality
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
 import io.github.jqssun.airplay.ui.theme.*
 import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
 import io.github.jqssun.airplay.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.first
 
-private enum class Page { HOME, HELP, PHOTO, QUALITY, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR, SCREEN }
-
-private enum class Quality(val label: String, val size: String, val fps: Int, val cushion: Int, val codec: String, val tip: String) {
-    STEADY("省带宽", "1280x720", 30, 4, Prefs.OFF, "兼容模式 · H.264，关闭厂商低延迟选项"),
-    DAILY("均衡", "1920x1080", 30, 3, Prefs.AUTO, "日常镜像、照片和视频，推荐使用"),
-    FAST("高帧率", "1920x1080", 60, 2, Prefs.AUTO, "快速运动画面，建议使用有线网络")
-}
+private enum class Page { HOME, HELP, PHOTO, QUALITY, PRESETS, SETTINGS, DEVICES, NAME, NETWORK, CHECK, SYNC, LIBRARY, CLIP, SMOOTH, REPORTS, TOOLS, QUICK, HEALTH, LOCAL_ISSUES, LINK, DMR, SCREEN }
 
 @Composable
 fun TelevisionFrame(content: @Composable BoxScope.() -> Unit) {
@@ -116,7 +112,10 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val report by vm.mirrorReport.collectAsState()
     val advice = report.reason
     val protect by vm.pref(Prefs.MIRROR_PROTECT).collectAsState()
-    val automatic by vm.pref(Prefs.AUTO_QUALITY).collectAsState()
+    val customAutomatic by vm.pref(Prefs.AUTO_QUALITY).collectAsState()
+    val presetId by vm.pref(Prefs.MIRROR_PRESET).collectAsState()
+    val preset = MirrorPreset.from(presetId)
+    val automatic = preset?.automatic ?: customAutomatic
     val audioDelay by vm.pref(Prefs.AUDIO_LATENCY_MS).collectAsState()
     val announced = discovery.mirror?.name
     val pin by vm.pref(Prefs.REQUIRE_PIN).collectAsState()
@@ -136,7 +135,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     var onceQuiet by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var parents by remember { mutableStateOf(emptyList<Page>()) }
-    val current = Quality.entries.firstOrNull { it.size == size && it.fps == fps } ?: Quality.DAILY
+    val custom = Quality.entries.firstOrNull { it.size == size && it.fps == fps }
+    val current = preset?.quality ?: custom
     var page by remember { mutableStateOf(Page.HOME) }
     var last by remember { mutableStateOf(Page.HELP) }
     var returningFrom by remember { mutableStateOf<Page?>(null) }
@@ -184,6 +184,11 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         notice = null
         page = parents.lastOrNull() ?: Page.HOME
         if (parents.isNotEmpty()) parents = parents.dropLast(1)
+    }
+    fun selectPreset(choice: MirrorPreset?): Boolean {
+        val saved = vm.selectMirrorPreset(choice)
+        notice = if (saved) null else "请等当前连接或请求结束后再切换。"
+        return saved
     }
     BackHandler(page != Page.HOME) { back() }
     val gate = rememberGate(link.ip, quick, choose = {
@@ -305,6 +310,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             extended -> "离开后保留接收 30 分钟    ·    可在「更多工具」取消"
             automatic && report.limit != null && conns == 0 ->
                 "自动画质已开启    ·    当前镜像上限 ${report.limit?.label}"
+            advice != null && preset != null -> "上次$advice，可在「画质」中恢复自定义，试用省带宽"
             advice != null && current != Quality.STEADY -> "上次$advice，建议在「画质」中选择省带宽"
             advice != null -> "上次$advice，建议检查网络或改用网线"
             else -> "在同一局域网的 iPhone 或 Mac 上打开控制中心"
@@ -339,7 +345,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             CastButton("照片轮播", Icons.Rounded.PhotoLibrary, target(Page.PHOTO, 1f), home = true) {
                 if (grant) onLocalNetwork() else open(Page.PHOTO)
             }
-            CastButton("画质 · ${current.label}", Icons.Rounded.Tune, target(Page.QUALITY, 1.28f), home = true) { open(Page.QUALITY) }
+            CastButton("画质 · ${preset?.label ?: custom?.label ?: "自定义"}", Icons.Rounded.Tune, target(Page.QUALITY, 1.28f), home = true) { open(Page.QUALITY) }
             CastButton("家庭媒体库", Icons.Rounded.Movie, target(Page.LIBRARY, 1.14f), home = true) {
                 if (grant) onLocalNetwork() else open(Page.LIBRARY)
             }
@@ -358,6 +364,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Page.TOOLS -> "更多工具"
             Page.SCREEN -> "常亮与画面保护"
             Page.QUALITY -> "镜像画质"
+            Page.PRESETS -> "镜像预设"
             Page.SETTINGS -> "投屏设置"
             Page.DEVICES -> "设备切换与配对"
             Page.NAME -> "电视名称"
@@ -386,11 +393,20 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 Tip(Icons.Rounded.PhotoLibrary, "照片和短片", "在首页选择照片轮播或扫码发视频。用 iPhone 扫码，或在 Mac 打开电视显示的网址。")
                 CastButton("知道了", Icons.Rounded.Check) { back() }
             }
-            Page.QUALITY -> {
+            Page.QUALITY -> if (preset != null) {
+                CastButton("使用预设", Icons.Rounded.Tune, first,
+                    detail = preset.parameters(), trailing = preset.label) { open(Page.PRESETS) }
+                CastButton("恢复自定义", Icons.Rounded.Refresh, Modifier.fillMaxWidth(),
+                    detail = customSummary(size, fps, protect, customAutomatic)) {
+                    if (selectPreset(null)) back()
+                }
+                PresetNotes(audioDelay, trial, notice)
+                Note("恢复自定义后可分别调整画质、音画校准和镜像优化。")
+            } else {
                 Quality.entries.forEach { q ->
                     CastButton(q.label + "    " + q.size.substringAfter('x') + "p · " + q.fps + " 帧",
                         if (q == current) Icons.Rounded.CheckCircle else Icons.Rounded.Tune,
-                        if (q == current && returningFrom == null) first else Modifier.fillMaxWidth(), detail = q.tip,
+                        if (q == (custom ?: Quality.DAILY) && returningFrom == null) first else Modifier.fillMaxWidth(), detail = q.tip,
                         trailing = if (q != current) null else if (automatic) "上限" else "当前") {
                         if (q != current) vm.applyProfile(q.size, q.fps, q.cushion, q.codec)
                         back()
@@ -402,7 +418,25 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 CastButton("镜像优化", Icons.Rounded.Speed, child(Page.SMOOTH).fillMaxWidth(),
                     trailing = if (automatic) "自动" else "手动",
                     detail = "流畅保护与下次连接的画质") { open(Page.SMOOTH) }
+                CastButton("使用预设", Icons.Rounded.Tune, child(Page.PRESETS).fillMaxWidth(),
+                    detail = "电影、办公、游戏，随时恢复自定义设置") { open(Page.PRESETS) }
                 Note("画质为镜像上限。播放中按下键微调音画。")
+            }
+            Page.PRESETS -> {
+                PresetNotes(audioDelay, trial, notice)
+                MirrorPreset.entries.forEach { choice ->
+                    val selected = choice == preset
+                    CastButton(choice.label, if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.Tune,
+                        if (choice == (preset ?: MirrorPreset.MOVIE)) first else Modifier.fillMaxWidth(),
+                        detail = choice.parameters(), trailing = if (selected) "当前" else when (choice) {
+                            MirrorPreset.MOVIE -> "流畅观影"
+                            MirrorPreset.OFFICE -> "文字演示"
+                            MirrorPreset.GAME -> "快速动作"
+                        }) { selectPreset(choice) }
+                }
+                CastButton("恢复自定义", Icons.Rounded.Refresh, Modifier.fillMaxWidth(),
+                    detail = customSummary(size, fps, protect, customAutomatic),
+                    trailing = if (preset == null) "当前" else null) { selectPreset(null) }
             }
             Page.SMOOTH -> {
                 CastButton("流畅保护", Icons.Rounded.Speed, first,
@@ -412,7 +446,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                     detail = "仅在断开后调整，不中断当前投屏",
                     trailing = if (automatic) "已开启" else "已关闭") { vm.set(Prefs.AUTO_QUALITY, !automatic) }
                 Note("遇到持续丢帧、画面积压或声音断续，下次连接尝试降低一档。连续流畅播放 30 秒后可逐档恢复。")
-                Note("以「${current.label}」为上限，同一台电视上的设备共用。重新启动接收或关闭此项可恢复手动上限。")
+                Note("以「${custom?.label ?: "自定义"}」为上限，同一台电视上的设备共用。重新启动接收或关闭此项可恢复手动上限。")
                 CastButton("返回画质设置", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth()) { back() }
             }
             Page.SYNC -> {
@@ -572,6 +606,38 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             else -> Unit
         }
     }
+}
+
+private fun policyLabel(protect: Boolean, automatic: Boolean) =
+    "保护${if (protect) "开" else "关"} · 调档${if (automatic) "开" else "关"}"
+
+private fun MirrorPreset.parameters(): String {
+    val limit = "${quality.size.substringAfter('x')}p ${quality.fps} 帧"
+    val percentile = Prefs.ADAPTIVE_PERCENTILES[quality.cushion]
+    return "$limit · 缓冲 P$percentile · ${policyLabel(protect, automatic)}"
+}
+
+private fun customSummary(size: String, fps: Int, protect: Boolean, automatic: Boolean): String {
+    val resolution = when (size) {
+        Prefs.AUTO -> "自动"
+        Prefs.LANDSCAPE -> "横屏"
+        Prefs.PORTRAIT -> "竖屏"
+        else -> size.replace('x', '×')
+    }
+    return "$resolution $fps 帧 · ${policyLabel(protect, automatic)}"
+}
+
+@Composable
+private fun PresetNotes(delay: Int, trial: Boolean, notice: String?) {
+    val calibration = if (delay < 0) "默认" else "$delay ms"
+    Note(buildString {
+        if (notice != null) appendLine(notice)
+        if (trial) appendLine("下次优先试用兼容模式 720p · 30 帧 · H.264。")
+        appendLine("空闲时更新流畅保护和音频自动缓冲，音乐共用缓冲。")
+        appendLine("P 表示缓冲目标分位。自动画质在断开后调档。")
+        appendLine("重连时按上限协商，编码自动。游戏不保证低延迟。")
+        append("保留音画校准（$calibration）。镜像时按下键微调画面。")
+    })
 }
 
 @Composable

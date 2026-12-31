@@ -13,6 +13,7 @@ import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.audio.TrackInfo
 import io.github.jqssun.airplay.audio.MusicSleep
 import io.github.jqssun.airplay.discovery.Discovery
+import io.github.jqssun.airplay.renderer.MirrorPreset
 import io.github.jqssun.airplay.renderer.MirrorReport
 import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.service.AirPlayService
@@ -235,6 +236,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal val localChecks = io.github.jqssun.airplay.service.LocalChecks()
 
     fun refreshDiscovery() { service?.refreshDiscovery() }
+
+    internal fun selectMirrorPreset(preset: MirrorPreset?): Boolean {
+        val id = preset?.id.orEmpty()
+        if (prefs[Prefs.MIRROR_PRESET] == id) return true
+        if (service?.canChangeMirrorSettings() == false) return false
+        return Prefs.MIRROR_PRESET.write(prefs, id)
+    }
 
     fun applyProfile(size: String, fps: Int, adaptive: Int, codec: String) {
         prefs.edit().putString(Prefs.RESOLUTION.key, size)
