@@ -15,6 +15,7 @@
 | 改动方向 | 入口与职责 |
 | --- | --- |
 | 电视首页与设置 | `ui/Harbor.kt` 的 `Page`、`open()`、`back()` 管导航，`ui/TvFocus.kt` 管焦点，`Prefs.kt` 定义偏好。用遥控器检查初始焦点、方向键导航和返回后的焦点恢复。 |
+| 投屏结束返回桌面 | `AirPlayService.endedCast` 标记一次投屏结束，`ui/Harbor.kt` 只在空闲首页允许倒数。`ui/HomeReturn.kt` 等最后一条连接断开，到期复查会话。遥控取消与返回系统桌面由 `MainActivity` 处理，后台接收仍按 `onStop` 的规则。 |
 | AirPlay 接收 | `AirPlayService` 管启停和原生回调，`bridge/NativeBridge.kt` 对接 JNI，`discovery/NsdServiceManager.kt` 发布服务，`service/CastControl.kt` 管会话。服务已运行时，仍需检查局域网权限、IP 和广播状态。 |
 | 镜像、直投与音乐 | 镜像解码和显示看 `renderer/VideoRenderer.kt`、`renderer/VideoPipeline.kt`，AirPlay 视频直投看 `renderer/AirPlayVideoPlayer.kt`，音乐遥控和定时看 `audio/`。 |
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
