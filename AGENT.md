@@ -24,6 +24,7 @@
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
+| 电视剧自动分组 | `library/EpisodeName.kt` 解析文件名，`SeriesIndex.kt` 在完整目录中按剧名和季集号分组。`Catalog.items` 保留原文件，`series.root` 只供列表和海报墙显示。推荐、遥控下一集和连播共用 `MovieQueue.next`，手动队列优先。分组不能直接播放或排队。 |
 | 影视海报墙 | `library/PosterFile.kt` 只匹配本次目录列出的图片。`SmbLibrary.posterBytes` 核对会话与文件，`ui/PosterImages.kt` 限制并发、解码和缓存，`ui/PosterGrid.kt` 管四列焦点。列表和队列不取图，片名不外发。 |
 | 记住 Mac 登录 | `ui/LoginOptions.kt` 处理保存、使用和忘记。`library/LoginVault.kt` 用 Android Keystore 加密，`LibraryStore` 将随机记录编号关联到确切收藏。每次复用先由用户核对原 Mac，`SmbLibrary` 在每次认证前检查授权和服务器标识。GUID 只能检测变化，不能用来自动登录。 |
 | 跨目录继续观看 | `ui/LibraryShelves.kt` 的 `RecentBrowser` 默认只看本目录。用户主动查看收藏后，`library/FavoriteHistory.kt` 仅重读当前登录同一 IP 的收藏。选片先复查目录和文件，切目录清空临时队列。 |
