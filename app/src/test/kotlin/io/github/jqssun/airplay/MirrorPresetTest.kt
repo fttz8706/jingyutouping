@@ -177,13 +177,15 @@ class MirrorPresetTest {
         assertFalse(svc.compatibility.value)
         assertTrue(pending(svc))
         assertEquals(ServerState.RUNNING, svc.serverState.value)
-        // Return inside the three-second grace period. Discard the old negotiation.
-        svc.hostVisible = true
-        advance(50)
-        assertFalse(pending(svc))
-        assertNotEquals(ServerState.RUNNING, svc.serverState.value)
-        assertEquals(DecoderSelector.Request(1920, 1080, 60, null), decoder(svc))
-        svc.stopServer()
+        // Queue the restart without leaving a native startup worker in the next test.
+        withReceiverStartupBlocked {
+            svc.hostVisible = true
+            advance(50)
+            assertFalse(pending(svc))
+            assertEquals(ServerState.STARTING, svc.serverState.value)
+            assertEquals(DecoderSelector.Request(1920, 1080, 60, null), decoder(svc))
+            svc.stopServer()
+        }
     }
 
     @Test fun busyReceiverRejectsSwitchAndRestoreUntilItIsIdle() = withReceiver { vm, svc ->
