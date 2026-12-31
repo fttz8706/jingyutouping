@@ -2,6 +2,7 @@ package io.github.jqssun.airplay
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -11,12 +12,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Rational
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,6 +33,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.jqssun.airplay.clip.ClipCache
 import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.CastMode
+import io.github.jqssun.airplay.ui.HomeReturn
+import io.github.jqssun.airplay.ui.LocalHomeReturn
 import io.github.jqssun.airplay.ui.MainScreen
 import io.github.jqssun.airplay.ui.theme.AirPlayTheme
 import io.github.jqssun.airplay.viewmodel.LocalNetworkAccess
@@ -48,6 +54,13 @@ class MainActivity : ComponentActivity() {
     }
     private var service: AirPlayService? = null
     val isInPip = mutableStateOf(false)
+    private val homeReturn by lazy {
+        HomeReturn(viewModel, onBackPressedDispatcher, foreground = {
+            lifecycle.currentState == Lifecycle.State.RESUMED && hasWindowFocus() &&
+                !isInPip.value && !isFinishing && !isDestroyed
+        }, goHome = ::returnToLauncher)
+    }
+    private var cancelKey: Int? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -122,18 +135,61 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        lifecycleScope.launch { homeReturn.observe() }
         setContent {
-            AirPlayTheme {
-                MainScreen(
-                    viewModel = viewModel,
-                    isInPip = isInPip.value,
-                    onSurfaceAvailable = { viewModel.onSurfaceAvailable(it) },
-                    onSurfaceDestroyed = { viewModel.onSurfaceDestroyed(it) },
-                    onPip = { enterPip() },
-                    onLocalNetwork = ::_requestLocalNetwork
-                )
+            CompositionLocalProvider(LocalHomeReturn provides homeReturn) {
+                AirPlayTheme {
+                    MainScreen(
+                        viewModel = viewModel,
+                        isInPip = isInPip.value,
+                        onSurfaceAvailable = { viewModel.onSurfaceAvailable(it) },
+                        onSurfaceDestroyed = { viewModel.onSurfaceDestroyed(it) },
+                        onPip = { enterPip() },
+                        onLocalNetwork = ::_requestLocalNetwork
+                    )
+                }
             }
         }
+    }
+
+    // Leave the task intact. onStop owns the receiver's background policy.
+    private fun returnToLauncher() {
+        try {
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            moveTaskToBack(true)
+        } catch (_: SecurityException) {
+            // A restricted TV profile may prevent launching Home. Stay on the idle screen.
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        if (cancelKey == key) {
+            if (event.action == KeyEvent.ACTION_UP) cancelKey = null
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val counting = homeReturn.remainingSeconds > 0
+            homeReturn.cancel()
+            // Do not let the first OK or Back press also open a tool or leave the app.
+            if (counting && (!event.isSystem || key == KeyEvent.KEYCODE_BACK)) {
+                cancelKey = key
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) homeReturn.cancel()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onPause() {
+        homeReturn.cancel()
+        super.onPause()
     }
 
     private fun _granted(permission: String) =
@@ -228,12 +284,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            cancelKey = null
+            homeReturn.cancel()
+        }
         if (hasFocus && !isInPip.value) hideSystemBars()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPip.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode) homeReturn.cancel()
         if (!isInPictureInPictureMode && hasWindowFocus()) hideSystemBars()
     }
 

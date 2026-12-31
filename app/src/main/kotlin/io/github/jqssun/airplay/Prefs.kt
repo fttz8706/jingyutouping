@@ -26,9 +26,10 @@ class BoolPref(key: String, def: Boolean, restart: Boolean) : Pref<Boolean>(key,
     override fun SharedPreferences.Editor.store(v: Boolean) { putBoolean(key, v) }
 }
 
-class IntPref(key: String, def: Int, val range: IntRange, restart: Boolean) : Pref<Int>(key, def, restart) {
+class IntPref(key: String, def: Int, val range: IntRange, restart: Boolean,
+              private val check: (Int) -> Boolean = { true }) : Pref<Int>(key, def, restart) {
     override fun parse(s: String) = s.toIntOrNull()
-    override fun valid(v: Int) = v in range
+    override fun valid(v: Int) = v in range && check(v)
     override fun SharedPreferences.load() = getInt(key, def)
     override fun SharedPreferences.Editor.store(v: Int) { putInt(key, v) }
 }
@@ -64,8 +65,8 @@ object Prefs {
 
     private fun bool(key: String, def: Boolean, restart: Boolean = false) =
         BoolPref(key, def, restart).also(_all::add)
-    private fun int(key: String, def: Int, range: IntRange, restart: Boolean = false) =
-        IntPref(key, def, range, restart).also(_all::add)
+    private fun int(key: String, def: Int, range: IntRange, restart: Boolean = false, check: (Int) -> Boolean = { true }) =
+        IntPref(key, def, range, restart, check).also(_all::add)
     private fun str(key: String, def: String, restart: Boolean = false, check: (String) -> Boolean = { true }) =
         StrPref(key, def, restart, check).also(_all::add)
     private fun tri(key: String, restart: Boolean = false) = str(key, AUTO, restart) { it in setOf(AUTO, ON, OFF) }
@@ -78,6 +79,8 @@ object Prefs {
     val BOOT_AUTO_START = bool("boot_auto_start", false)
     val QUIET_LOCAL = bool("quiet_local_playback", false)
     val RUN_IN_BACKGROUND = bool("run_in_background", false)
+    internal val RETURN_HOME_DELAYS = listOf(0, 15, 30, 60)
+    val RETURN_HOME_SECONDS = int("return_home_seconds", 0, 0..60) { it in RETURN_HOME_DELAYS }
     val H265 = tri("h265", restart = true)
     val ENFORCE_SDR = bool("enforce_sdr", true, restart = true)
     val KEY_ALLOW_FRAME_DROP = bool(MediaFormat.KEY_ALLOW_FRAME_DROP, true, restart = true)

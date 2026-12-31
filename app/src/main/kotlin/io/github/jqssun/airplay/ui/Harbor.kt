@@ -142,6 +142,12 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     val link = rememberLink(access)
     val display = announced ?: name
     val grant = access != LocalNetworkAccess.GRANTED
+    val homeReturn = LocalHomeReturn.current
+    val homeVisible = page == Page.HOME && !quick && !grant
+    DisposableEffect(homeReturn, homeVisible) {
+        homeReturn?.onHomeVisible(homeVisible)
+        onDispose { homeReturn?.onHomeVisible(false) }
+    }
     val running = state == ServerState.RUNNING
     val starting = state == ServerState.STARTING
     val ready = !grant && running && link.ip.isNotEmpty() && discovery.ready
@@ -256,6 +262,8 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
     Bay()
     if (page == Page.HOME) Column(Modifier.fillMaxSize().padding(horizontal = 57.dp, vertical = 36.dp)) {
         val now = minuteClock()
+        val remaining = if (homeVisible) homeReturn?.remainingSeconds ?: 0 else 0
+        val background by vm.pref(Prefs.RUN_IN_BACKGROUND).collectAsState()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.mark), null, tint = Color.Unspecified, modifier = Modifier.size(33.dp))
             Spacer(Modifier.width(10.dp))
@@ -283,6 +291,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
         Spacer(Modifier.height(14.dp))
         Text(when {
+            remaining > 0 -> "$remaining 秒后返回电视桌面，按任意键取消"
             grant -> "允许访问附近设备，让 iPhone 和 Mac 找到这台电视。"
             starting -> "正在准备接收器，您可以先浏览照片或调整画质。"
             !running && issue != null -> issue.orEmpty()
@@ -304,6 +313,9 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             Icon(Icons.Rounded.ScreenShare, null, Modifier.size(20.dp), tint = Mist)
             Spacer(Modifier.width(7.dp))
             Text(when {
+                remaining > 0 && background -> "返回桌面后继续在后台接收 AirPlay"
+                remaining > 0 && extended -> "返回桌面后保留 AirPlay 接收，临时接收到期后停止空闲接收"
+                remaining > 0 -> "返回桌面后停止接收，重新打开镜屿可继续投屏"
                 grant -> "选择「允许访问」，按电视提示完成授权"
                 state == ServerState.ERROR -> "可在「设置」里打开连接诊断，检查网络和接收状态"
                 starting -> "准备好后，在设备上选择上方名称"
@@ -460,6 +472,13 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
                 CastButton("离开后保留接收", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(),
                     detail = "仅本次，30 分钟后停止空闲接收", trailing = if (extended) "已开启" else "关") {
                     notice = if (vm.extendReception(!extended)) null else "请先回到首页启动接收。"
+                }
+                val returnDelay by vm.pref(Prefs.RETURN_HOME_SECONDS).collectAsState()
+                CastButton("投屏结束返回桌面", Icons.Rounded.Schedule, Modifier.fillMaxWidth(),
+                    detail = "AirPlay 结束后空闲倒计时，按任意键取消",
+                    trailing = if (returnDelay == 0) "关" else "$returnDelay 秒") {
+                    val delays = Prefs.RETURN_HOME_DELAYS
+                    vm.set(Prefs.RETURN_HOME_SECONDS, delays[(delays.indexOf(returnDelay) + 1) % delays.size])
                 }
                 Note(notice ?: "后台只保留 AirPlay，可能需要手动返回镜屿查看画面。离开工具页会立即结束网页授权。")
             }

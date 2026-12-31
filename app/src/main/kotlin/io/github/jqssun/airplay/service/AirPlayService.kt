@@ -225,6 +225,18 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     private val pairing = PairingRequests()
     val prompt = pairing.prompt
     internal val diagnostics = CastDiagnostics(SystemClock::elapsedRealtime, System::currentTimeMillis)
+    // A stream may end before its last socket closes. A fresh identity lets even
+    // a connect/disconnect between two UI updates invalidate the previous exit.
+    private val _endedCast = MutableStateFlow<Any?>(null)
+    internal val endedCast = _endedCast.asStateFlow()
+    internal fun dismissEndedCast(expected: Any) = _endedCast.compareAndSet(expected, null)
+
+    internal fun idleAfterCast(expected: Any): Boolean =
+        endedCast.value === expected && hostVisible && serverState.value == ServerState.RUNNING &&
+            connectionCount.value == 0 && casting.value == null && prompt.value == null &&
+            !videoSessionPending() && !mirroringActive.value && !audioOnly.value && !videoPlaybackActive.value &&
+            !waitingForNext.value && localOwner == null
+
     @Volatile private var musicStream = false
     private val connectionGeneration = java.util.concurrent.atomic.AtomicLong()
     private fun mirrorCounts() = videoRenderer.run {
@@ -238,6 +250,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }.apply {
         onTransition = { next ->
             diagnostics.transition(next, connectionGeneration.get(), mirrorCounts())
+            _endedCast.value = if (next == null && hostVisible && prompt.value == null &&
+                prefs[Prefs.RETURN_HOME_SECONDS] > 0) Any() else null
         }
     }
     val casting = control.session
@@ -691,6 +705,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     @Volatile var hostVisible = false
         set(value) {
             field = value
+            if (!value) _endedCast.value = null
             onVisibilityChanged(value)
             if (value && pendingSettings && _connectionCount.value == 0) {
                 _mainHandler.removeCallbacks(applyWhenIdle)
@@ -981,6 +996,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         nsdManager = null
         discovery.value = Discovery()
         control.end()
+        _endedCast.value = null
         diagnostics.resetNetwork()
         streamEpoch = Any()
         videoRenderer.release()
@@ -1118,6 +1134,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     override fun onVideoSessionPoll() {
         if (!_videoPlaybackActive.value && !_videoPollSuppressed) {
+            _endedCast.value = null
             _videoPollUntil.value = SystemClock.elapsedRealtime() + VIDEO_POLL_PENDING_TIMEOUT_MS
         }
     }
@@ -1296,6 +1313,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     // Serialize session ownership, independently of the service's main-thread shutdown path.
     private val connections = Any()
     override fun onConnectionInit() = synchronized(connections) {
+        _endedCast.value = null
         _waitingForNext.value = false
         _mainHandler.removeCallbacks(stopWhenIdle)
         _mainHandler.removeCallbacks(applyWhenIdle)
@@ -1366,6 +1384,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     override fun onDisplayPin(pin: String) {
         if (casting.value != null && !prefs[Prefs.ALLOW_NEW_CONN]) return
+        _endedCast.value = null
         pairing.request(pin, prefs[Prefs.CONFIRM_PIN])
         _updateMediaNotification()
     }

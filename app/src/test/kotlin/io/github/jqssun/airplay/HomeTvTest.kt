@@ -2,12 +2,15 @@
 package io.github.jqssun.airplay
 
 import android.app.Application
+import android.content.Intent
+import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
 import io.github.jqssun.airplay.discovery.OneTimeReport
 import io.github.jqssun.airplay.discovery.QuickGate
 import io.github.jqssun.airplay.discovery.QuickTask
@@ -15,7 +18,9 @@ import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.service.*
 import io.github.jqssun.airplay.ui.*
 import io.github.jqssun.airplay.ui.theme.AirPlayTheme
+import io.github.jqssun.airplay.viewmodel.MainViewModel
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -23,7 +28,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(RobolectricTestRunner::class)
@@ -97,6 +105,69 @@ class HomeTvTest {
         assertTrue(app.getSharedPreferences(Prefs.NAME, 0)[Prefs.QUIET_LOCAL])
         click("本地播放免打扰")
         assertFalse(app.getSharedPreferences(Prefs.NAME, 0)[Prefs.QUIET_LOCAL])
+    }
+
+    @Test fun homeReturnCyclesOnlySupportedDelaysWithRemote() = launchTv { tv ->
+        val prefs = app.getSharedPreferences(Prefs.NAME, 0)
+        val setting = Prefs.RETURN_HOME_SECONDS
+        assertEquals(0, prefs[setting])
+        assertFalse(setting.restart)
+        assertFalse(setting.write(prefs, 25))
+        prefs.edit().putInt(setting.key, 25).apply()
+        assertEquals(0, prefs[setting])
+
+        click("设置")
+        click("更多工具")
+        key("手机工具    ·    统一扫码", Key.DirectionDown)
+        key("播放视频直链", Key.DirectionDown)
+        key("DLNA 接收    ·    试用", Key.DirectionDown)
+        key("本地播放免打扰", Key.DirectionDown)
+        key("离开后保留接收", Key.DirectionDown)
+        val title = "投屏结束返回桌面"
+        compose.onNode(hasText(title) and hasText("关")).assertIsFocused().assertIsDisplayed()
+        for (seconds in listOf(15, 30, 60, 0)) {
+            key(title, Key.DirectionCenter)
+            val label = if (seconds == 0) "关" else "$seconds 秒"
+            compose.onNode(hasText(title) and hasText(label)).assertIsFocused().assertIsDisplayed()
+            assertEquals(seconds, prefs[setting])
+        }
+        back(tv)
+        compose.onNodeWithText("更多工具").assertIsFocused()
+    }
+
+    @Test fun openingLibraryOrUploadScreenSpendsThePendingHomeReturn() = launchTv { tv ->
+        val vm = ViewModelProvider(tv)[MainViewModel::class.java]
+        val receiver = Robolectric.buildService(AirPlayService::class.java).create()
+        val svc = receiver.get()
+        try {
+            compose.runOnIdle {
+                vm.set(Prefs.RETURN_HOME_SECONDS, 15)
+                svc.hostVisible = true
+                ReflectionHelpers.getField<MutableStateFlow<AirPlayService.ServerState>>(svc, "_serverState").value =
+                    AirPlayService.ServerState.RUNNING
+                vm.bindService(svc)
+            }
+            for (tool in listOf("家庭媒体库", "扫码发视频")) {
+                compose.runOnIdle {
+                    svc.onConnectionInit()
+                    svc.onAudioFormat(2, 352, false)
+                }
+                compose.waitForIdle()
+                compose.runOnIdle { svc.onConnectionDestroy() }
+                compose.onNodeWithText("秒后返回电视桌面", substring = true).assertIsDisplayed()
+                // Invoke the action directly to check page ownership without a remote key.
+                click(tool)
+                compose.onNodeWithText("秒后返回电视桌面", substring = true).assertDoesNotExist()
+                assertNull(svc.endedCast.value)
+                back(tv)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
+                assertFalse(generateSequence { shadowOf(tv).nextStartedActivity }
+                    .any { it.hasCategory(Intent.CATEGORY_HOME) })
+            }
+        } finally {
+            vm.unbindService()
+            receiver.destroy()
+        }
     }
 
     @Test fun healthAndLocalProblemsReturnFocusToTheCorrectAction() = launchTv { tv ->
