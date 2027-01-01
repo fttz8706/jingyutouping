@@ -6,7 +6,7 @@
 
 ## 接手顺序
 
-**当前分支为 `feature/2.4-home-cinema`**，从 2.3 的 `201884b` 切出。N19 [影视海报墙](README.md#24-影视海报墙)、N20 [电视剧自动分组](README.md#24-电视剧自动分组)、N21 [新增影片](README.md#24-新增影片)和 N22 [影片详情](README.md#24-影片详情)待真机验证。下一项为 N23 排序与筛选。
+**当前分支为 `feature/2.4-home-cinema`**，从 2.3 的 `201884b` 切出。N19 [影视海报墙](README.md#24-影视海报墙)、N20 [电视剧自动分组](README.md#24-电视剧自动分组)、N21 [新增影片](README.md#24-新增影片)、N22 [影片详情](README.md#24-影片详情)和 N23 [排序与筛选](README.md#24-排序与筛选)待真机验证。下一项为 N24 多用户观看档案。
 
 **2.3 开发分支为 `feature/2.3-cast-experience`**，从 2.2 的 `2d3ad9c` 切出。N11 已有[外录测量工具与实验步骤](docs/mirror-sync-study.md)，需要电视和发送端的数据才可判断自动补偿是否可行。手调行为保持不变。N12 的[同片对照](docs/mirror-pacing-study.md)没有显示稳定收益，保留原有追帧策略。N13 已接入实时和历史报告，曲线只在电视查看。N14 分开记录默认网络变化和直投再缓冲。N15 可在投屏结束后倒计时返回电视桌面，默认关闭。N16 已接入分场景常亮和静态画面保护。N17 可选择[电影、办公、游戏预设](README.md#23-镜像预设)并恢复自定义。N18 支持[四档临时后台接收](README.md#23-临时后台接收)。现有 2.2 试用包不含 N13–N17，临时接收仍固定 30 分钟。
 
@@ -19,7 +19,7 @@
 | 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
-| 后续增量 | **0/38 已完成**，6 项待开发、5 项待扩展、5 项待预研、22 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。N11 等待真实外录，尚未实现自动校准。N12 完成离线对照，待核对发送端协商与实际弱网表现。N13 投屏性能趋势图、N14 网络质量持续监测、N15 自动返回桌面、N16 常亮与画面保护、N17 镜像预设、N18 临时后台接收时长、N19 影视海报墙、N20 电视剧自动分组、N21 新增影片专区和 N22 影片详情页待真机。见[交接日志](#交接日志) |
+| 后续增量 | **0/38 已完成**，6 项待开发、4 项待扩展、5 项待预研、23 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。N11 等待真实外录，尚未实现自动校准。N12 完成离线对照，待核对发送端协商与实际弱网表现。N13 投屏性能趋势图、N14 网络质量持续监测、N15 自动返回桌面、N16 常亮与画面保护、N17 镜像预设、N18 临时后台接收时长、N19 影视海报墙、N20 电视剧自动分组、N21 新增影片专区、N22 影片详情页和 N23 排序与筛选待真机。见[交接日志](#交接日志) |
 | 发布 | [2.2 预览 2](docs/daily-use-verification.md) 的 APK 和源码包已在本地校验 | 未合并到 `main`，未发布 GitHub Release，实际覆盖升级待真机验证 |
 
 1. 先看 [2.4 海报墙](README.md#24-影视海报墙)、[2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
@@ -37,7 +37,7 @@ git rev-list --left-right --count HEAD...origin/feature/2.4-home-cinema
 ```
 
 3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。四个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
-4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。2.3 补验 N11 外录对照和 N12 发送端协商。N13 在电视上核对曲线、长时负载与遥控器返回路径。N14 核对切网、失联和直投恢复。N15 验证电视桌面跳转、倒数取消和临时接收。N16 核对暂停暗屏、遥控唤醒、遮挡与退出后的系统休眠。N17 实测画质协商、音画校准和兼容试用后恢复。N18 用遥控器核对四档时长、首次离开计时、到期不打断投屏和工具授权撤销。2.4 补验 N19 本地封面、快速滚动、返回焦点和断线。N20 核对多季、重名剧、版本选择、特别篇与返回焦点。N21 验证冷启动基线、增删改名、断网与切换账号。N22 验证遥控器长按、轨道信息、超大文件和取消读取。暂无设备时从 N23 排序与筛选接手，先明确目录排序、自然连播和手动队列的关系。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。2.3 补验 N11 外录对照和 N12 发送端协商。N13 在电视上核对曲线、长时负载与遥控器返回路径。N14 核对切网、失联和直投恢复。N15 验证电视桌面跳转、倒数取消和临时接收。N16 核对暂停暗屏、遥控唤醒、遮挡与退出后的系统休眠。N17 实测画质协商、音画校准和兼容试用后恢复。N18 用遥控器核对四档时长、首次离开计时、到期不打断投屏和工具授权撤销。2.4 补验 N19 本地封面、快速滚动、返回焦点和断线。N20 核对多季、重名剧、版本选择、特别篇与返回焦点。N21 验证冷启动基线、增删改名、断网与切换账号。N22 验证遥控器长按、轨道信息、超大文件和取消读取。N23 核对大目录的筛选速度、焦点恢复与队列连播。暂无设备时从 N24 多用户观看档案接手，先梳理本地记录的归属和迁移，切换档案时隔离登录与会话。
 5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 预览 2 已在本地打包，尚未对外发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
@@ -128,11 +128,11 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 2.2 | [日常使用](#日常使用) N01–N10 | 0 | 0 | 0 | 10 | 0/10 |
 | 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 0 | 0 | 0 | 8 | 0/8 |
-| 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 1 | 1 | 0 | 4 | 0/6 |
+| 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 1 | 0 | 0 | 5 | 0/6 |
 | 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 3 | 2 | 1 | 0 | 0/6 |
 | 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0 | 0/6 |
 | 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0 | 0/2 |
-| 合计 | 6 个候选版本 | 6 | 5 | 5 | 22 | **0/38** |
+| 合计 | 6 个候选版本 | 6 | 4 | 5 | 23 | **0/38** |
 
 - **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。预研做完只记录结论。
 - **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
@@ -250,8 +250,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
   [影片详情](README.md#24-影片详情)可从列表、海报墙、搜索结果或队列打开。短按确认仍播放，长按松开或按信息键查看。只对所选影片读取轨道，显示大小、时长、分辨率、编码、音轨和内外字幕。载入或缺失时仍能试播或返回原位置。
   - 2027-01-01 · Codex · `feature/2.4-home-cinema` · 已推送 `f4b7c0a`。见[代码与用例](#代码入口)、[回归命令](#执行顺序)和[交接日志](#交接日志)。
   - 在 Redmi 上用 Mac 共享的 MP4、MOV、MKV 和 WebM 核对轨道、长按与短按、分页和返回焦点。检查快速滚动无视频读取，测试大索引、断网、换片、撤权、退后台和读取中播放。
-- [ ] **N23 排序与筛选** · `待扩展` · P2\
-  目前按目录与自然集号排序。增加名称、时间、大小、已看和未完成筛选。切换视图不改用户队列顺序，清除筛选恢复焦点。明确自动下一集遵循的顺序并加回归测试。
+- [ ] **N23 排序与筛选** · `待真机` · P2\
+  [排序与筛选](README.md#24-排序与筛选)按名称、修改时间、大小双向排序，可筛选已看或有续播进度的未完成影片。列表、海报墙、选集和搜索共用本目录的视图。清除筛选保留排序并尝试恢复原焦点。自动下一集优先遵循手动队列，队列外沿用原文件名和自然季集顺序，可能播放筛选范围之外的影片。
+  - 2027-01-01 · Codex · `feature/2.4-home-cinema` · 已推送 `522855a`。见[代码与用例](#代码入口)、[回归命令](#执行顺序)和[交接日志](#交接日志)。
+  - 在 Redmi 与 Mac 上核对大目录切换速度、修改时间、大小、同名版本和播放后进度变化。试无匹配、清除筛选、海报与选集返回、手动队列和筛选外下一集。
 - [ ] **N24 多用户观看档案** · `待开发` · P3\
   现有 SMB 账号隔离不能区分共用同一账号的家人。增加本地档案，隔离进度、已看、片单、书签和偏好。验证旧记录迁移、切换与删除，不能继承其他档案的凭据或会话。
 
@@ -319,6 +321,7 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | N20 电视剧自动分组 | [文件名](app/src/main/kotlin/io/github/jqssun/airplay/library/EpisodeName.kt)、[分组与下一集](app/src/main/kotlin/io/github/jqssun/airplay/library/SeriesIndex.kt)、[原目录和队列](app/src/main/kotlin/io/github/jqssun/airplay/library/Catalog.kt)、[电视选集](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[海报墙](app/src/main/kotlin/io/github/jqssun/airplay/ui/PosterGrid.kt) | [命名](app/src/test/kotlin/io/github/jqssun/airplay/EpisodeNameTest.kt)、[分组](app/src/test/kotlin/io/github/jqssun/airplay/SeriesIndexTest.kt)、[连播和推荐](app/src/test/kotlin/io/github/jqssun/airplay/SeriesPlaybackTest.kt)、[遥控与焦点](app/src/test/kotlin/io/github/jqssun/airplay/SeriesTvTest.kt) |
 | N21 新增影片专区 | [本地记录](app/src/main/kotlin/io/github/jqssun/airplay/library/NewMovieStore.kt)、[目录复查](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[登录有效性](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt)、[专区](app/src/main/kotlin/io/github/jqssun/airplay/ui/NewMoviePanel.kt) | [基线与去重](app/src/test/kotlin/io/github/jqssun/airplay/NewMovieStoreTest.kt)、[时间与遥控](app/src/test/kotlin/io/github/jqssun/airplay/NewMoviePanelTest.kt)、[登录与选片](app/src/test/kotlin/io/github/jqssun/airplay/NewMovieFlowTvTest.kt)、[本机共享](app/src/test/kotlin/io/github/jqssun/airplay/NewMovieLoopbackTest.kt) |
 | N22 影片详情页 | [选片](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[按键与取消](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieDetails.kt)、[共享校验](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt)、[媒体轨道](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieProbe.kt)、[详情页](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieDetailsPanel.kt) | [读取上限与轨道](app/src/test/kotlin/io/github/jqssun/airplay/MovieProbeTest.kt)、[页面](app/src/test/kotlin/io/github/jqssun/airplay/MovieDetailsPanelTest.kt)、[遥控与焦点](app/src/test/kotlin/io/github/jqssun/airplay/MovieDetailsTvTest.kt)、[本机共享](app/src/test/kotlin/io/github/jqssun/airplay/MovieDetailsLoopbackTest.kt) |
+| N23 排序与筛选 | [目录视图](app/src/main/kotlin/io/github/jqssun/airplay/library/MovieDirectory.kt)、[筛选和焦点](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieDirectoryView.kt)、[面板](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieOrderPanel.kt)、[选片](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt) | [排序与下一集](app/src/test/kotlin/io/github/jqssun/airplay/MovieDirectoryTest.kt)、[遥控面板](app/src/test/kotlin/io/github/jqssun/airplay/MovieOrderPanelTest.kt)、[列表、海报与队列](app/src/test/kotlin/io/github/jqssun/airplay/MovieOrderTvTest.kt) |
 | 报告和网络诊断 | [CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[LocalChecks.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/LocalChecks.kt)、[LinkProbe.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/LinkProbe.kt)、[OneTimeReport.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/OneTimeReport.kt)、[diagnostics.html](app/src/main/assets/diagnostics.html)、[report.html](app/src/main/assets/report.html) | [CastDiagnosticsTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/CastDiagnosticsTest.kt)、[diagnostics.sh](tests/diagnostics.sh)、[tools.sh](tests/tools.sh) |
 | 记住 Mac 登录 | [LoginOptions.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LoginOptions.kt)、[LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[LoginVault.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LoginVault.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt) | [LoginVaultTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LoginVaultTest.kt)、[SavedLoginStoreTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginStoreTest.kt)、[SavedLoginSmbTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginSmbTest.kt)、[SavedLoginTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginTvTest.kt) |
 | 跨目录继续观看 | [LibraryShelves.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryShelves.kt)、[LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[FavoriteHistory.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/FavoriteHistory.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt) | [FavoriteHistoryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryTest.kt)、[FavoriteHistoryLoopbackTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryLoopbackTest.kt)、[FavoriteHistoryTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryTvTest.kt)、[TvSmokeTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/TvSmokeTest.kt) |
@@ -416,10 +419,11 @@ N18 可定向回归四档时长、电视遥控、接收生命周期、临时授�
   --tests '*PhotoAlbumTest' --tests '*HomeFeaturesTest'
 ```
 
-N19–N22 定向回归使用下方的 `impacket` 环境。临时共享只监听本机。下方命令覆盖海报、共享、遥控、剧集分组、连播、推荐、进度、新增影片和影片详情。核对 XML 中的跳过数。
+N19–N23 定向回归使用下方的 `impacket` 环境。临时共享只监听本机。下方命令覆盖海报、共享、遥控、剧集分组、连播、推荐、进度、新增影片、影片详情和排序筛选。核对 XML 中的跳过数。
 
 ```bash
 python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest \
+  --tests '*MovieOrder*Test' --tests '*MovieDirectory*Test' \
   --tests '*MovieDetail*Test' --tests '*MovieProbe*Test' \
   --tests '*NewMovie*Test' --tests '*Series*Test' --tests '*EpisodeNameTest' --tests '*MovieFeaturesTest' --tests '*HomeFeaturesTest' --tests '*LocalExperienceTest' --tests '*EpisodeTimelineTest' \
   --tests '*Poster*Test' --tests '*LibraryTest' --tests '*LibraryMediaTest' --tests '*LibraryLoopbackTest' \
@@ -553,6 +557,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | 2026-12-31 | 2.4 · N20 · Codex | [`a4b0fe8`](https://github.com/fttz8706/jingyutouping/commit/a4b0fe8b1aab473cee77196d561160ab5b2e35f5) 已推送。列表和海报墙按剧分组，使用季集号排序，支持展开全部文件。181 项定向回归通过 | 待 Redmi 与 Mac 验证选集、跨季、同名剧和多版本。下一项为 N21 新增影片专区 |
 | 2026-12-31 | 2.4 · N21 · Codex | [`c9e9607`](https://github.com/fttz8706/jingyutouping/commit/c9e96078d600612ae1fc03d2fea393b6b536c342) 已推送。新增影片按首次发现时间排序，首次完整读取建立基线，选片前复查目录和文件版本。202 项定向回归通过 | 待 Redmi 与 Mac 验证大目录、重启后去重、增删改名和断线。下一项为 N22 影片详情页 |
 | 2027-01-01 | 2.4 · N22 · Codex | [`f4b7c0a`](https://github.com/fttz8706/jingyutouping/commit/f4b7c0af820138c52416e297c57415885ab0c2c0) 已推送。确认键短按播放，长按松开查看影片详情。仅按需读取所选影片的轨道，失败时可返回或试播。217 项定向回归通过 | 待 Redmi 与 Mac 核对遥控器长按、多轨文件、大索引和断网恢复。下一项为 N23 排序与筛选 |
+| 2027-01-01 | 2.4 · N23 · Codex | [`522855a`](https://github.com/fttz8706/jingyutouping/commit/522855a27a30df74d40cba051ac5cc59bb658a2d) 已推送。列表、海报墙、选集和搜索共用本目录的排序和观看状态筛选。队列顺序与自动下一集规则保持不变。236 项定向回归通过 | 待 Redmi 与 Mac 验证大目录、切换视图、清除筛选和连续播放。下一项为 N24 多用户观看档案 |
 
 N04 使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 11 个测试类（不含后加的 EpisodeTimelineTest）。本地输出为 `build/n04/verified-tests.log`。
 
@@ -595,6 +600,8 @@ N20 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享执行上述定向回
 N21 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享执行上述定向回归。核对 31 份 XML，202 项通过，无失败或跳过。包含 N20 的 181 项，新增 21 项覆盖首次基线、删除后放回、改名替换、两种时间、范围隔离、索引损坏、队列和返回焦点。SMB 回环测试核对重新登录后的文件版本和发现时间，Robolectric 模拟切网、取消选片和退后台。未打新 APK，真实电视与 Mac 共享仍待验证。
 
 N22 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享执行上述定向回归。核对 35 份 XML，217 项通过，无失败或跳过。首次运行在生成报告后出现 `TimeoutException`。同一命令追加 `--stacktrace` 后成功退出，30 个任务均为 `UP-TO-DATE`，两次核对的 XML 内容一致。包含 N21 的 202 项，新增 15 项验证 MP4 双音轨与内嵌字幕、WebM 轨道、跳转和短读上限、中断释放、共享目录失效及撤权。Robolectric 验证长按与短按、搜索词及焦点恢复、加载中返回、长列表翻页和读取失败后试播。未打新 APK，Redmi 电视与 Mac 共享仍待真机验证。
+
+N23 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享执行上述定向回归。核对 38 份 XML，236 项通过，无失败或跳过。包含 N22 的 217 项，新增 19 项覆盖六种排序、观看状态筛选、剧集分组、文件版本、手动队列和自然下一集。Robolectric 验证遥控器选择与取消、空结果恢复、刷新后目录清空、列表与海报墙切换、搜索和剧集内焦点。未打新 APK，Redmi 电视与 Mac 共享仍待真机验证。
 
 后续追加记录可直接复制下面的格式，删掉不适用项。
 
