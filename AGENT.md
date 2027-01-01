@@ -4,8 +4,8 @@
 
 ## 接手先看
 
-1. 运行 `git status --short --branch`，保留已有改动。2.4 在 `feature/2.4-home-cinema` 开发，基于 `feature/2.3-cast-experience` 的 `201884b`。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
-2. 从 [README](README.md) 区分 2.4、2.3 开发功能和 2.2 试用包。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
+1. 运行 `git status --short --branch`，保留已有改动。2.5 在 `feature/2.5-subtitles-storage` 开发，基于 `feature/2.4-home-cinema` 的 `42d2185`。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
+2. 从 [README](README.md) 区分 2.5、2.4、2.3 开发功能和 2.2 试用包。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
 3. [2.1 验证记录](docs/home-experience-verification.md) 包含自动化结果。Redmi 电视、iPhone 和 Mac 的家庭网络联机验收仍待完成，尤其是 DLNA 兼容性。
 
 ## 从哪里读代码
@@ -24,6 +24,7 @@
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
+| 外挂字幕 | `library/Catalog.kt` 匹配完整片名和语言，`SmbLibrary.kt` 只读当前目录授权文件。`SubtitleText.kt` 解析 SRT、ASS、SSA、WebVTT 纯文本，`Subtitles.kt` 处理编码、重叠与跳转。`ui/SubtitleSelection.kt` 管切轨，`LibraryMovie.kt` 独立读取和校时。字幕失败时保留视频与切换入口。 |
 | 观看档案 | `ui/WatchProfileHost.kt` 和 `ui/WatchProfilePanel.kt` 管理选择。进入档案管理时 `ui/LibraryScreen.kt` 断开 SMB 并销毁旧会话。`library/WatchProfiles.kt` 以 UUID 分开存储，初始档案原地沿用旧数据。新增读写入口要传入当前档案，含 `LoginVault` 的凭据绑定。 |
 | 排序与筛选 | `ui/MovieOrderPanel.kt` 暂存选项，`ui/MovieDirectoryView.kt` 按会话和目录保留选择与焦点。`library/MovieDirectory.kt` 供列表、海报、选集和搜索共用。推荐和连播继续使用原 `Catalog` 和 `MovieQueue.next`，手动队列优先。 |
 | 影片详情 | `ui/LibraryScreen.kt` 将选片映射回本次目录。`ui/MovieDetails.kt` 仅在主动查看时读取，退出取消。`library/SmbLibrary.kt` 复核目录和文件版本，`library/MovieProbe.kt` 用 Media3 限量提取轨道。`ui/MovieDetailsPanel.kt` 保留返回和播放。 |
