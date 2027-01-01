@@ -5,6 +5,7 @@ import io.github.jqssun.airplay.library.*
 import io.github.jqssun.airplay.ui.readSubtitleFile
 import io.github.jqssun.airplay.ui.subtitlePairAt
 import java.io.File
+import java.lang.ref.Reference
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
@@ -44,8 +45,11 @@ class DualSubtitleLoopbackTest {
             val fresh = session.browse(folder)
             assertNull(session.subtitles(folder, zh.entry))
             assertNull(session.subtitles(folder, en.entry))
+            // SmbLibrary holds catalogs weakly. Keep them alive across suspension as LibraryScreen does.
+            Reference.reachabilityFence(old)
             val next = fresh.sidecars(fresh.items.single { it.name == "第10集.mp4" })
             val (primary, secondary) = session.readPair(next[next.preferredFile("zh")], next[next.preferredFile("en")])
+            Reference.reachabilityFence(fresh)
             // Both SRT files contain the same text. A time shift can put them on different cues.
             val same = subtitlePairAt(primary, secondary, 4_050, 0, 0)
             assertEquals("按遥控器上键打开播放设置", same.primary)
@@ -68,6 +72,7 @@ class DualSubtitleLoopbackTest {
             assertEquals("Trip & sea", alone.secondary)
             val replacement = tracks.single { it.format == SubtitleFormat.SSA }
             val other = readSubtitleFile { session.subtitles(folder, replacement.entry) }
+            Reference.reachabilityFence(catalog)
             val both = subtitlePairAt(other, good, 500, 0, 0)
             assertEquals("旧版字幕", both.primary)
             assertEquals(alone.secondary, both.secondary)
