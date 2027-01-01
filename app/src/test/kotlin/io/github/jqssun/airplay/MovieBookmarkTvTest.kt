@@ -67,7 +67,9 @@ class MovieBookmarkTvTest {
     }
 
     private fun key(label: String, key: Key = Key.DirectionCenter) {
-        await(hasText(label) and isFocused()).performKeyInput { pressKey(key) }
+        // While a rename is being saved, the focused editor already contains the new label.
+        await(hasText(label) and isFocused() and hasClickAction() and !hasSetTextAction())
+            .performKeyInput { pressKey(key) }
         compose.waitForIdle()
     }
 
