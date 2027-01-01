@@ -8,6 +8,79 @@ import java.io.File
 
 /** Opt in with a local, disposable SMB2/3 fixture. Never contact a user's Mac during unit tests. */
 class LibraryLoopbackTest {
+    @Test fun malformedSubtitlesDoNotBlockSwitchingFormatsOrReadingTheMovie() {
+        val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
+        assumeTrue("No loopback fixture", port != null)
+        val folder = Folder.parse("192.168.1.1", "Share/家庭录像")
+        val session = SmbLibrary(requireNotNull(System.getenv("JINGYU_FIXTURE_USER")),
+            requireNotNull(System.getenv("JINGYU_FIXTURE_PASSWORD"))) { client, _ ->
+            client.connect("127.0.0.1", port!!)
+        }
+        session.use {
+            val catalog = it.browse(folder)
+            val movie = catalog.items.first()
+            val files = catalog.sidecars(movie).associateBy { file -> file.entry.name }
+            fun load(suffix: String) = session.subtitles(folder, files.getValue("第2集.$suffix").entry)
+            assertNull(load("fr.ass"))
+            for ((suffix, text) in listOf("zh-Hans.ass" to "旅行\n海边", "zh-Hans.ssa" to "旧版字幕",
+                "en.vtt" to "Trip & sea")) {
+                val subtitles = requireNotNull(load(suffix))
+                assertNull(subtitles.at(249))
+                assertEquals(text, subtitles.at(250))
+                assertNull(subtitles.at(1500))
+                assertEquals(text, subtitles.at(1499))
+            }
+            assertTrue(load("srt")?.at(500)?.contains("外挂字幕测试") == true)
+            it.reader(folder, movie).use { source ->
+                assertTrue(source.read(0, ByteArray(16), 16) > 0)
+            }
+        }
+    }
+
+    @Test fun onlySubtitlesFromTheActiveListingMayOpenAConnection() {
+        val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
+        assumeTrue("No loopback fixture", port != null)
+        val root = Folder.parse("192.168.1.1", "Share")
+        val folder = root.child("家庭录像")
+        var connections = 0
+        val session = SmbLibrary(requireNotNull(System.getenv("JINGYU_FIXTURE_USER")),
+            requireNotNull(System.getenv("JINGYU_FIXTURE_PASSWORD"))) { client, _ ->
+            connections++
+            client.connect("127.0.0.1", port!!)
+        }
+        fun caption(catalog: Catalog) = catalog.sidecars(catalog.items.first()).single {
+            it.entry.extension == "vtt"
+        }.entry
+        val saved = session.use {
+            val old = it.browse(folder)
+            val track = caption(old)
+            assertNull(it.subtitles(root, track))
+            assertNull(it.subtitles(folder, track.copy()))
+            assertNull(it.subtitles(folder, track.copy(size = Subtitles.MAX_BYTES.toLong() + 1)))
+            assertNull(it.subtitles(folder, old.items.first()))
+            val fresh = it.browse(folder)
+            assertNull(it.subtitles(folder, track))
+            assertEquals(2, connections)
+            assertNotNull(it.subtitles(folder, caption(fresh)))
+            assertEquals(3, connections)
+            requireNotNull(it.snapshotLogin(folder))
+        }
+        var allowed = true
+        val restored = saved.use { login ->
+            SmbLibrary.fromSaved(folder, login, { allowed }) { client, _ ->
+                connections++
+                client.connect("127.0.0.1", port!!)
+            }
+        }
+        restored.use {
+            val listing = it.browse(folder)
+            allowed = false
+            val error = assertThrows(LibraryFailure::class.java) { it.subtitles(folder, caption(listing)) }
+            assertEquals(LibraryAction.LOGIN, error.action)
+            assertEquals(4, connections)
+        }
+    }
+
     @Test fun lateDirectoryResultCannotReplaceNewerPosterAuthorization() {
         val port = System.getenv("JINGYU_FIXTURE_PORT")?.toIntOrNull()
         assumeTrue("No loopback fixture", port != null)

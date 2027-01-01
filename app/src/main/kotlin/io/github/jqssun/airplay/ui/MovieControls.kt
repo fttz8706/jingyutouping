@@ -132,8 +132,6 @@ internal fun Player.selectMovieTrack(type: Int, track: MovieTrack?) {
     trackSelectionParameters = builder.build()
 }
 
-internal enum class CaptionMode { AUTO, OFF, FILE, EMBEDDED }
-
 /** Retry only within this file and only when the player actually reported a supported alternative. */
 internal fun alternativeAudio(tracks: Tracks): MovieTrack? {
     if (!tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) return null

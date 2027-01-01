@@ -189,8 +189,13 @@ internal class SmbLibrary private constructor(
     }
 
     fun subtitles(folder: Folder, entry: Entry): Subtitles? {
-        if (entry.directory || entry.extension != "srt" || entry.size !in 1L..Subtitles.MAX_BYTES.toLong()) return null
-        return Subtitles.parse(readSidecar(folder, entry))
+        if (entry.directory || entry.size !in 1L..Subtitles.MAX_BYTES.toLong()) return null
+        val format = SubtitleFormat.forExtension(entry.extension) ?: return null
+        val listing = synchronized(this) { listed[folder] } ?: return null
+        if (listing.catalog.get()?.containsCaption(entry) != true) return null
+        val captions = Subtitles.parse(readSidecar(folder, entry, listing), format)
+        checkAccess(folder)
+        return captions.takeIf { isCurrent(folder, listing) }
     }
 
     @Synchronized
@@ -216,14 +221,14 @@ internal class SmbLibrary private constructor(
         return bytes.takeIf { isCurrent(folder, listing) }
     }
 
-    private fun readSidecar(folder: Folder, entry: Entry, listing: Listing? = null): ByteArray {
+    private fun readSidecar(folder: Folder, entry: Entry, listing: Listing): ByteArray {
         val bytes = ByteArray(entry.size.toInt())
         openReader(folder, entry, listing).use { source ->
             val chunk = ByteArray(64 * 1024)
             var at = 0
             while (at < bytes.size) {
-                if (listing != null && (Thread.currentThread().isInterrupted || !isCurrent(folder, listing))) {
-                    throw LibraryFailure("封面读取已取消")
+                if (Thread.currentThread().isInterrupted || !isCurrent(folder, listing)) {
+                    throw LibraryFailure("字幕或封面读取已取消")
                 }
                 val count = source.read(at.toLong(), chunk, minOf(bytes.size - at, chunk.size))
                 chunk.copyInto(bytes, at, 0, count)

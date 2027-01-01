@@ -25,6 +25,20 @@ def run(command):
         ]:
             shutil.copyfile(docs / ("JingyuCast-" + sample), folder / name)
         shutil.copyfile(docs / "album-mobile.png", folder / "第2集-poster.png")
+        # Only the first episode gets extra tracks. Keep the original default SRT and video list.
+        (folder / "第2集.zh-Hans.ass").write_text(
+            "[Script Info]\nScriptType: v4.00+\n[Events]\n"
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            "Dialogue: 0,0:00:00.25,0:00:01.50,Default,,0,0,0,,{\\i1}旅行{\\i0}\\N海边\n",
+            encoding="utf-8-sig")
+        (folder / "第2集.zh-Hans.ssa").write_text(
+            "[Script Info]\nScriptType: v4.00\n[Events]\n"
+            "Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            "Dialogue: Marked=0,0:00:00.25,0:00:01.50,Default,,0,0,0,,旧版字幕\n",
+            encoding="gb18030")
+        (folder / "第2集.en.vtt").write_text(
+            "WEBVTT\n\nintro\n00:00.250 --> 00:01.500\n<i>Trip</i> &amp; sea\n", encoding="utf-8")
+        (folder / "第2集.fr.ass").write_text("[Events]\nDialogue: broken\n", encoding="utf-8")
 
         user = "viewer"
         password = secrets.token_hex(16)

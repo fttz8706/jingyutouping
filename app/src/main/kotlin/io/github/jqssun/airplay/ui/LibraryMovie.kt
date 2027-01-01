@@ -124,21 +124,18 @@ internal fun LibraryMovie(
     var retry by remember { mutableIntStateOf(0) }
     var stats by remember { mutableStateOf(health.snapshot(0, recovery)) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
-    var fileIndex by remember { mutableIntStateOf(sidecars.preferredFile(textPreference)) }
+    var subtitle by remember { mutableStateOf(SubtitleSelection.preferred(sidecars, textPreference)) }
+    val mode = subtitle.mode
+    val fileIndex = subtitle.fileIndex
     val sidecar = sidecars.getOrNull(fileIndex)
     var captions by remember(sidecar) { mutableStateOf<Subtitles?>(null) }
     var captionRead by remember(sidecar) { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(if (textPreference == "off") CaptionMode.OFF else CaptionMode.AUTO) }
     var size by remember { mutableIntStateOf(store.subtitleSize) }
     var backdrop by remember { mutableStateOf(store.subtitleBackground) }
     LaunchedEffect(sidecar) {
         viewing.offset = 0
         if (sidecar != null) {
-            captions = try {
-                withContext(Dispatchers.IO) { library.subtitles(folder, sidecar.entry) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) { null }
+            captions = readSubtitleFile { library.subtitles(folder, sidecar.entry) }
         }
         captionRead = true
     }
@@ -165,23 +162,25 @@ internal fun LibraryMovie(
             textPreference != "off" && textTracks.none { it.selected ||
                 it.language?.substringBefore('-') == textPreference?.substringBefore('-') }) {
             // Missing language this episode. Allow automatic sidecar choice without changing the preference.
-            fileIndex = 0
+            subtitle = SubtitleSelection(CaptionMode.AUTO, 0)
         }
     }
     val useFile = mode == CaptionMode.FILE || mode == CaptionMode.AUTO && captions != null
     LaunchedEffect(useFile, captions) { viewing.canAdjust = useFile && captions != null }
     val audioName by rememberUpdatedState(audioTracks.firstOrNull { it.selected }?.name
         ?: if (audioTracks.isEmpty()) "暂无可用音轨" else "自动")
+    val fileLabel = sidecar?.label?.let { if (sidecars.size > 1) "$it  ${fileIndex + 1}/${sidecars.size}" else it }
+    val embeddedLabel = textTracks.firstOrNull { it.selected }?.let { "内嵌 " + it.name }
     val captionName by rememberUpdatedState(when {
-        sidecar != null && !captionRead -> "正在读取外挂字幕"
-        sidecar != null && mode == CaptionMode.FILE && captions == null -> "字幕不可用 · 确认键切换"
-        useFile -> sidecar?.label ?: "外挂 SRT"
         mode == CaptionMode.OFF -> "关闭"
-        else -> textTracks.firstOrNull { it.selected }?.let { "内嵌 " + it.name } ?: when {
-            sidecar != null && captions == null -> "无法读取外挂字幕 · 确认键切换"
-            textTracks.isNotEmpty() -> "关闭 · 确认键切换"
-            else -> "暂无字幕"
-        }
+        fileLabel != null && !captionRead -> "正在读取$fileLabel"
+        fileLabel != null && captions != null -> fileLabel
+        fileLabel != null && mode == CaptionMode.AUTO && embeddedLabel != null ->
+            "$fileLabel 不可用 · $embeddedLabel"
+        fileLabel != null -> "$fileLabel 不可用 · 确认键切换"
+        embeddedLabel != null -> embeddedLabel
+        textTracks.isNotEmpty() -> "关闭 · 确认键切换"
+        else -> "暂无字幕"
     })
     fun changeAudio() {
         nextAudio(audioTracks)?.let {
@@ -203,34 +202,18 @@ internal fun LibraryMovie(
         } else {
             textPreference = tag
             store.preferredText = tag
-            mode = if (tag == "off") CaptionMode.OFF else CaptionMode.AUTO
-            fileIndex = sidecars.preferredFile(tag)
+            subtitle = SubtitleSelection.preferred(sidecars, tag)
             builder.setTrackTypeDisabled(type, tag == "off").setPreferredTextLanguage(tag?.takeUnless { it == "off" })
         }
         p.trackSelectionParameters = builder.build()
     }
     fun changeSubtitle() {
-        val selected = textTracks.indexOfFirst { it.selected }
-        val atFile = fileIndex >= 0 && (mode == CaptionMode.FILE || mode == CaptionMode.AUTO && selected < 0 || useFile)
-        val nextFile = when {
-            atFile -> fileIndex + 1
-            mode == CaptionMode.OFF || selected < 0 -> 0
-            else -> -1
-        }
-        val target = when {
-            nextFile in sidecars.indices -> null
-            atFile || mode == CaptionMode.OFF || selected < 0 -> textTracks.firstOrNull()
-            else -> textTracks.getOrNull(selected + 1)
-        }
-        fileIndex = nextFile.takeIf { it in sidecars.indices } ?: -1
-        mode = when {
-            fileIndex >= 0 -> CaptionMode.FILE
-            target != null -> CaptionMode.EMBEDDED
-            else -> CaptionMode.OFF
-        }
-        textPreference = when (mode) {
+        val choice = subtitle.next(sidecars.size, textTracks.size, textTracks.indexOfFirst { it.selected })
+        val target = if (choice.mode == CaptionMode.EMBEDDED) textTracks[choice.index] else null
+        subtitle = choice
+        textPreference = when (choice.mode) {
             CaptionMode.OFF -> "off"
-            CaptionMode.FILE -> sidecars[fileIndex].language
+            CaptionMode.FILE -> sidecars[choice.index].language
             else -> target?.language
         }
         store.preferredText = textPreference

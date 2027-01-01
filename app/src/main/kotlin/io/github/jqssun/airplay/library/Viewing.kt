@@ -34,7 +34,8 @@ internal fun languageName(tag: String?) = when (tag) {
 }
 
 internal data class CaptionFile(val entry: Entry, val language: String?) {
-    val label get() = if (language == null) "外挂 SRT" else "外挂 · ${languageName(language)}"
+    val format = requireNotNull(SubtitleFormat.forExtension(entry.extension))
+    val label get() = if (language == null) "外挂 ${format.label}" else "外挂 ${format.label} · ${languageName(language)}"
 }
 
 internal fun List<CaptionFile>.preferredFile(language: String?): Int {

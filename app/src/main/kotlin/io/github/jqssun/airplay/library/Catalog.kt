@@ -78,29 +78,50 @@ internal fun episodeOrder(a: String, b: String): Int {
     return if (cmp == 0) a.compareTo(b) else cmp
 }
 
+/** Resolve only entries in this listing. A movie called Trip.en owns Trip.en.ass ahead of Trip. */
+private fun matchCaptions(entries: List<Entry>): Map<Entry, List<CaptionFile>> {
+    val files = entries.filter {
+        !it.directory && it.size in 1L..Subtitles.MAX_BYTES.toLong() && SubtitleFormat.forExtension(it.extension) != null
+    }
+    if (files.isEmpty()) return emptyMap()
+    val movies = entries.filter { it.isVideo }.groupBy { it.name.substringBeforeLast('.') }
+    val titles = movies.keys.groupBy { it.lowercase(Locale.ROOT) }
+    val matches = mutableMapOf<String, MutableList<CaptionFile>>()
+    for (file in files) {
+        val stem = file.name.substringBeforeLast('.')
+        val plain = stem.lowercase(Locale.ROOT) in titles
+        val base = if (plain) stem else stem.substringBeforeLast('.', "")
+        val title = if (base in movies) base else titles[base.lowercase(Locale.ROOT)]?.singleOrNull() ?: continue
+        val language = if (plain) null else {
+            val tag = stem.substringAfterLast('.')
+            if (tag.endsWith('-') || tag.endsWith('_')) continue
+            languageTag(tag) ?: continue
+        }
+        matches.getOrPut(title) { mutableListOf() } += CaptionFile(file, language)
+    }
+    return buildMap {
+        for ((title, candidates) in matches) {
+            // Only collapse names differing by case. Distinct language aliases may be different translations.
+            val ordered = candidates.groupBy { it.entry.name.lowercase(Locale.ROOT) }.values.mapNotNull { variants ->
+                variants.singleOrNull() ?: variants.singleOrNull {
+                    val suffix = it.language?.let { tag -> ".$tag" }.orEmpty()
+                    it.entry.name == "$title$suffix.${it.format.extension}"
+                } ?: variants.singleOrNull { it.entry.name.startsWith("$title.") }
+            }.sortedWith(compareBy({ it.language }, { it.format }, { it.entry.name }))
+            if (ordered.isNotEmpty()) for (movie in movies.getValue(title)) put(movie, ordered)
+        }
+    }
+}
+
 internal class Catalog(entries: List<Entry>, val limited: Boolean = false) {
     private val posters = matchPosters(entries, limited)
     fun poster(movie: Entry): Entry? = posters[movie]
     internal fun containsPoster(entry: Entry) = posters.values.any { it === entry }
 
-    private val captions = entries.filter { !it.directory && it.extension == "srt" }
-    fun sidecar(movie: Entry): Entry? {
-        val name = movie.name.substringBeforeLast('.') + ".srt"
-        return captions.firstOrNull { it.name == name }
-            ?: captions.singleOrNull { it.name.equals(name, ignoreCase = true) }
-    }
-
-    /** Keep the exact-name behavior, then include only recognised, complete language suffixes. */
-    fun sidecars(movie: Entry): List<CaptionFile> {
-        val base = movie.name.substringBeforeLast('.') + "."
-        val tagged = captions.mapNotNull { entry ->
-            val stem = entry.name.substringBeforeLast('.')
-            if (!stem.startsWith(base, ignoreCase = true)) return@mapNotNull null
-            val language = languageTag(stem.substring(base.length)) ?: return@mapNotNull null
-            CaptionFile(entry, language)
-        }.sortedWith(compareBy({ it.language }, { it.entry.name }))
-        return listOfNotNull(sidecar(movie)?.let { CaptionFile(it, null) }) + tagged
-    }
+    private val captions = matchCaptions(entries)
+    fun sidecars(movie: Entry) = captions[movie].orEmpty()
+    fun sidecar(movie: Entry) = sidecars(movie).firstOrNull { it.language == null }?.entry
+    internal fun containsCaption(entry: Entry) = captions.values.any { files -> files.any { it.entry === entry } }
 
     val items = entries.filter { it.directory || it.isVideo }.sortedWith { a, b ->
         if (a.directory != b.directory) b.directory.compareTo(a.directory)

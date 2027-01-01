@@ -5,11 +5,19 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 
-/** An optional, independent text layer. Broken sidecars must never fail the video stream. */
-internal class Subtitles private constructor(private val lines: List<Cue>) {
-    private data class Cue(val start: Long, val end: Long, val text: String)
+/** The order also decides which of several formats for the same language to try first. */
+internal enum class SubtitleFormat(val extension: String, val label: String) {
+    SRT("srt", "SRT"), ASS("ass", "ASS"), SSA("ssa", "SSA"), WEBVTT("vtt", "WebVTT");
 
-    // A seek can go in either direction. For overlapping cues the most recent start wins.
+    companion object {
+        fun forExtension(extension: String) = entries.firstOrNull { it.extension.equals(extension, ignoreCase = true) }
+    }
+}
+
+internal data class SubtitleCue(val start: Long, val end: Long, val text: String)
+
+/** A bounded text layer, independent of the video stream and its seek direction. */
+internal class Subtitles private constructor(private val lines: List<SubtitleCue>) {
     fun at(ms: Long): String? {
         var low = 0
         var high = lines.size
@@ -22,9 +30,48 @@ internal class Subtitles private constructor(private val lines: List<Cue>) {
 
     companion object {
         const val MAX_BYTES = 1024 * 1024
-        private const val TIME = """(\d{1,3}):([0-5]\d):([0-5]\d)[,.](\d{3})"""
-        private val timing = Regex("""^$TIME\s*-->\s*$TIME(?:\s.*)?$""")
-        private val tags = Regex("""</?(?:i|b|u|font)(?:\s[^>]{0,80})?>""", RegexOption.IGNORE_CASE)
+        private const val MAX_CUES = 10_000
+
+        fun parse(bytes: ByteArray, format: SubtitleFormat = SubtitleFormat.SRT): Subtitles? {
+            if (bytes.size !in 1..MAX_BYTES) return null
+            val text = decode(bytes) ?: return null
+            val source = when (format) {
+                SubtitleFormat.SRT -> blockCues(text, webVtt = false)
+                SubtitleFormat.WEBVTT -> blockCues(text, webVtt = true)
+                SubtitleFormat.ASS, SubtitleFormat.SSA -> dialogueCues(text)
+            }
+            val cues = source.take(MAX_CUES + 1).toMutableList()
+            if (cues.size !in 1..MAX_CUES) return null
+            cues.sortBy { it.start }
+            return Subtitles(visibleIntervals(cues))
+        }
+
+        // The last cue to start wins. Resume obscured text when a shorter line ends.
+        // Precompute at most two boundaries per cue, so seeks never walk a stack of overlaps.
+        private fun visibleIntervals(cues: List<SubtitleCue>): List<SubtitleCue> {
+            val visible = ArrayList<SubtitleCue>(cues.size)
+            val active = ArrayDeque<SubtitleCue>()
+            var cursor = 0L
+            fun advance(to: Long) {
+                while (active.isNotEmpty()) {
+                    val top = active.last()
+                    val end = minOf(to, top.end)
+                    if (cursor < end) {
+                        visible += if (cursor == top.start && end == top.end) top else top.copy(start = cursor, end = end)
+                        cursor = end
+                    }
+                    if (top.end > to) break
+                    active.removeLast()
+                }
+                cursor = to
+            }
+            for (cue in cues) {
+                advance(cue.start)
+                active.addLast(cue)
+            }
+            advance(Long.MAX_VALUE)
+            return visible
+        }
 
         private fun decode(bytes: ByteArray): String? {
             val charsets = if (bytes.size >= 2 &&
@@ -38,33 +85,6 @@ internal class Subtitles private constructor(private val lines: List<Cue>) {
                 } catch (_: CharacterCodingException) { /* try the next supported encoding */ }
             }
             return null
-        }
-
-        fun parse(bytes: ByteArray): Subtitles? {
-            if (bytes.size !in 1..MAX_BYTES) return null
-            val text = decode(bytes) ?: return null
-            val cues = ArrayList<Cue>()
-            val rows = text.lineSequence().iterator()
-            while (rows.hasNext()) {
-                val row = rows.next()
-                if (row.length > 128) continue
-                val t = timing.matchEntire(row.trim())?.groupValues ?: continue
-                fun millis(i: Int) = t[i].toLong() * 3_600_000 + t[i + 1].toLong() * 60_000 +
-                    t[i + 2].toLong() * 1000 + t[i + 3].toLong()
-                val start = millis(1)
-                val end = millis(5)
-                val parts = mutableListOf<String>()
-                while (rows.hasNext()) {
-                    val line = rows.next().trim()
-                    if (line.isBlank()) break
-                    if (parts.size < 3) parts += line.take(240).replace(tags, "")
-                }
-                if (end > start && parts.isNotEmpty()) cues += Cue(start, end, parts.joinToString("\n"))
-                if (cues.size > 10_000) return null
-            }
-            if (cues.isEmpty()) return null
-            cues.sortBy { it.start }
-            return Subtitles(cues)
         }
     }
 }

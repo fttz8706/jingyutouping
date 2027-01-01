@@ -1,0 +1,17 @@
+[Script Info]
+Title: 镜屿投屏 SSA 测试
+ScriptType: v4.00
+PlayResX: 960
+PlayResY: 540
+
+[V4 Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding
+Style: Default,Arial,30,16777215,65535,0,0,0,0,1,2,0,2,20,20,24,0,1
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:00.10,0:00:03.70,Default,,0,0,0,,SSA · 中文\N这一句分两行显示
+Dialogue: Marked=0,0:00:04.00,0:00:11.75,Default,,0,0,0,,SSA · 长句
+Dialogue: Marked=0,0:00:06.00,0:00:08.00,Default,,0,0,0,,{\b1}SSA · 短句{\b0}
+Dialogue: Marked=0,0:00:12.00,0:00:15.75,Default,,0,0,0,,SSA · 按左键回看
+Dialogue: Marked=0,0:00:16.00,0:00:19.80,Default,,0,0,0,,SSA · 按上键切换字幕

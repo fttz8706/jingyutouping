@@ -1,0 +1,17 @@
+[Script Info]
+Title: 镜屿投屏 ASS 测试
+ScriptType: v4.00+
+PlayResX: 960
+PlayResY: 540
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,30,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,24,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.10,0:00:03.70,Default,,0,0,0,,{\an8}ASS · 中文\N这一句分两行显示
+Dialogue: 0,0:00:04.00,0:00:11.75,Default,,0,0,0,,ASS · 长句
+Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,{\i1}ASS · 短句{\i0}
+Dialogue: 0,0:00:12.00,0:00:15.75,Default,,0,0,0,,ASS · 按左键回看
+Dialogue: 0,0:00:16.00,0:00:19.80,Default,,0,0,0,,ASS · 按上键切换字幕
