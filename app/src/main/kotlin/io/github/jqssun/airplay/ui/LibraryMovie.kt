@@ -41,7 +41,6 @@ import io.github.jqssun.airplay.service.LocalProblem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import androidx.media3.ui.CaptionStyleCompat
-import androidx.compose.ui.text.style.TextAlign
 import org.json.JSONObject
 import java.util.UUID
 
@@ -50,11 +49,12 @@ import java.util.UUID
 @Composable
 internal fun LibraryMovie(
     library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, next: Entry?,
-    sidecars: List<CaptionFile>, remote: RemoteLink, queue: MovieQueue, fromRemote: Boolean, sleep: MovieSleepTimer,
+    sidecars: List<CaptionFile>, remote: RemoteLink, queue: MovieQueue, playback: MoviePlayback,
     autoplay: Boolean, speed: Float, updateSpeed: (Float) -> Unit, localIp: String, select: (Entry) -> Unit,
     onRefresh: () -> Unit, onLogin: () -> Unit, finish: (advance: Boolean) -> Unit
 ) {
     val hasNext = next != null
+    val sleep = playback.sleep
     val viewing = remember { ViewingControls(speed, autoplay, updateSpeed) }
     val timeline = remember { EpisodeTimeline() }
     var skip by remember { mutableStateOf(store.skipSettings(folder, library.account)) }
@@ -62,7 +62,7 @@ internal fun LibraryMovie(
     val checks = LocalCheckHistory.current
     val id = remember { item.identity(folder, library.account) }
     val point = remember { store.point(id) }
-    var start by remember { mutableStateOf(if (point == 0L || fromRemote) point else null) }
+    var start by remember { mutableStateOf(if (point == 0L || playback.fromRemote) point else null) }
     val choices = remember(queue, item) { queue.choices(item) }
     val onSelect by rememberUpdatedState(select)
     val focus = remember { FocusRequester() }
@@ -124,21 +124,16 @@ internal fun LibraryMovie(
     var retry by remember { mutableIntStateOf(0) }
     var stats by remember { mutableStateOf(health.snapshot(0, recovery)) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
-    var subtitle by remember { mutableStateOf(SubtitleSelection.preferred(sidecars, textPreference)) }
+    val secondary = remember { SecondarySubtitle(sidecars, playback, item) }
+    var subtitle by remember { mutableStateOf(SubtitleSelection.preferred(sidecars, textPreference, secondary.index)) }
     val mode = subtitle.mode
     val fileIndex = subtitle.fileIndex
     val sidecar = sidecars.getOrNull(fileIndex)
-    var captions by remember(sidecar) { mutableStateOf<Subtitles?>(null) }
-    var captionRead by remember(sidecar) { mutableStateOf(false) }
+    val primaryRead = rememberSubtitleRead(sidecar) { library.subtitles(folder, it) }
+    val captions = primaryRead.captions
     var size by remember { mutableIntStateOf(store.subtitleSize) }
     var backdrop by remember { mutableStateOf(store.subtitleBackground) }
-    LaunchedEffect(sidecar) {
-        viewing.offset = 0
-        if (sidecar != null) {
-            captions = readSubtitleFile { library.subtitles(folder, sidecar.entry) }
-        }
-        captionRead = true
-    }
+    LaunchedEffect(sidecar) { viewing.offset = 0 }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     LeaveWhenHidden { player?.pause() }
     var current by remember { mutableLongStateOf(position) }
@@ -162,18 +157,21 @@ internal fun LibraryMovie(
             textPreference != "off" && textTracks.none { it.selected ||
                 it.language?.substringBefore('-') == textPreference?.substringBefore('-') }) {
             // Missing language this episode. Allow automatic sidecar choice without changing the preference.
-            subtitle = SubtitleSelection(CaptionMode.AUTO, 0)
+            subtitle = SubtitleSelection.preferred(sidecars, null, secondary.index)
         }
     }
     val useFile = mode == CaptionMode.FILE || mode == CaptionMode.AUTO && captions != null
     LaunchedEffect(useFile, captions) { viewing.canAdjust = useFile && captions != null }
     val audioName by rememberUpdatedState(audioTracks.firstOrNull { it.selected }?.name
         ?: if (audioTracks.isEmpty()) "暂无可用音轨" else "自动")
-    val fileLabel = sidecar?.label?.let { if (sidecars.size > 1) "$it  ${fileIndex + 1}/${sidecars.size}" else it }
+    fun fileName(index: Int) = sidecars.getOrNull(index)?.label?.let {
+        if (sidecars.size > 1) "$it  ${index + 1}/${sidecars.size}" else it
+    }
+    val fileLabel = fileName(fileIndex)
     val embeddedLabel = textTracks.firstOrNull { it.selected }?.let { "内嵌 " + it.name }
     val captionName by rememberUpdatedState(when {
         mode == CaptionMode.OFF -> "关闭"
-        fileLabel != null && !captionRead -> "正在读取$fileLabel"
+        fileLabel != null && primaryRead.loading -> "正在读取$fileLabel"
         fileLabel != null && captions != null -> fileLabel
         fileLabel != null && mode == CaptionMode.AUTO && embeddedLabel != null ->
             "$fileLabel 不可用 · $embeddedLabel"
@@ -182,6 +180,24 @@ internal fun LibraryMovie(
         textTracks.isNotEmpty() -> "关闭 · 确认键切换"
         else -> "暂无字幕"
     })
+    // Embedded cues are positioned by Media3. Keep the secondary choice but never stack over that view.
+    val embeddedActive = mode == CaptionMode.EMBEDDED ||
+        (mode == CaptionMode.AUTO && !useFile && embeddedLabel != null)
+    val secondaryRead = rememberSubtitleRead(secondary.file?.takeUnless { embeddedActive }) {
+        library.subtitles(folder, it)
+    }
+    val secondaryLabel = fileName(secondary.index)
+    val secondaryName = when {
+        secondary.missing -> "本集未匹配 · 确认键关闭"
+        sidecars.isEmpty() -> "本集暂无外挂字幕"
+        secondaryLabel == null && sidecars.size == 1 && sidecar != null -> "仅有一份外挂，主字幕正在使用"
+        secondaryLabel == null -> "关闭"
+        embeddedActive -> "内嵌时暂停 · $secondaryLabel"
+        secondaryRead.loading -> "正在读取$secondaryLabel"
+        secondaryRead.captions == null -> "$secondaryLabel 不可用 · 确认键切换"
+        else -> secondaryLabel
+    }
+    val hasSidecarText by rememberUpdatedState(captions != null || secondaryRead.captions != null)
     fun changeAudio() {
         nextAudio(audioTracks)?.let {
             health.adjusted()
@@ -202,13 +218,13 @@ internal fun LibraryMovie(
         } else {
             textPreference = tag
             store.preferredText = tag
-            subtitle = SubtitleSelection.preferred(sidecars, tag)
+            subtitle = SubtitleSelection.preferred(sidecars, tag, secondary.index)
             builder.setTrackTypeDisabled(type, tag == "off").setPreferredTextLanguage(tag?.takeUnless { it == "off" })
         }
         p.trackSelectionParameters = builder.build()
     }
     fun changeSubtitle() {
-        val choice = subtitle.next(sidecars.size, textTracks.size, textTracks.indexOfFirst { it.selected })
+        val choice = subtitle.next(sidecars.size, textTracks.size, textTracks.indexOfFirst { it.selected }, secondary.index)
         val target = if (choice.mode == CaptionMode.EMBEDDED) textTracks[choice.index] else null
         subtitle = choice
         textPreference = when (choice.mode) {
@@ -462,20 +478,19 @@ internal fun LibraryMovie(
                 store.record(id, current, duration)
                 savedAt = now
             }
-            // A one-second outro at 2x can finish during the usual paused polling interval.
-            if (paused && !skipDisabled && skip.creditsSeconds > 0 && !buffering) {
+            // Wake on resume: at 2x a short cue or outro can end within one idle interval.
+            if (paused && !buffering) {
                 withTimeoutOrNull(1_000L) { snapshotFlow { paused }.first { !it } }
                 continue
             }
-            delay(when {
+            val interval = when {
                 buffering -> 300L
-                paused -> 1_000L
                 viewing.range.end != null -> 60L
                 !blocked && skip.creditsSeconds > 0 && skip.creditsAt(duration) - current in 1L..2_000L -> 100L
-                viewing.canAdjust -> 100L
                 visible || menu -> 300L
                 else -> 750L
-            })
+            }
+            delay(if (hasSidecarText && !buffering) minOf(interval, subtitlePollMs(viewing.speed)) else interval)
         }
     }
     LaunchedEffect(menu, player) {
@@ -503,7 +518,9 @@ internal fun LibraryMovie(
         CaptionStyleCompat(android.graphics.Color.WHITE, if (backdrop) 0xb3000000.toInt() else 0, 0,
             CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null)
     }
-    val cue by remember(sidecar) { derivedStateOf { captions?.at(current - viewing.offset) } }
+    val cues by remember(captions, secondaryRead.captions) {
+        derivedStateOf { subtitlePairAt(captions, secondaryRead.captions, current, viewing.offset, secondary.offset) }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).onPreviewKeyEvent { e ->
         val p = player ?: return@onPreviewKeyEvent false
         if (counting || menu || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -556,11 +573,8 @@ internal fun LibraryMovie(
             Text("已跳过片头    ·    按左键从头播放", Modifier.align(Alignment.TopCenter).padding(top = 30.dp)
                 .background(Ink).padding(horizontal = 18.dp, vertical = 8.dp), color = Apricot, fontSize = 16.sp)
         }
-        if (useFile && !menu) cue?.let { line ->
-            Text(line, Modifier.align(Alignment.BottomCenter).padding(bottom = if (visible) 130.dp else 36.dp)
-                .widthIn(max = 820.dp).background(if (backdrop) Color(0xb3000000) else Color.Transparent)
-                .padding(horizontal = 10.dp, vertical = 3.dp), fontSize = spSize.sp, lineHeight = (spSize + 5).sp,
-                color = Color.White, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        if (!menu && !counting && !embeddedActive) {
+            SubtitleOverlay(cues.primary, cues.secondary, spSize, backdrop, visible)
         }
         if (counting && next != null) {
             NextEpisode(next.name, viewing.countdown, { done(true) }, { done(false) },
@@ -571,6 +585,11 @@ internal fun LibraryMovie(
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
                 extras = {
+                    if (secondary.showOption) {
+                        SecondarySubtitleOption(secondaryName, secondary.offset, secondaryRead.captions != null,
+                            onNext = { secondary.next(subtitle.fileIndex) },
+                            onOffset = { secondary.offset = it })
+                    }
                     MovieBookmarkOption(id, { menuPlayer()?.bookmarkPosition() }, store.profile, ::jumpToPosition)
                     MovieTimeOption(current, duration, viewing.range, ::jumpToPosition)
                     ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->

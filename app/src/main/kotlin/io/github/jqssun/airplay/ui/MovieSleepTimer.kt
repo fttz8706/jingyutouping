@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 /** Main-thread state for one visit to the player, including manual and automatic episode changes. */
 internal class MoviePlayback(first: Entry, nowMs: () -> Long) {
     val sleep = MovieSleepTimer(nowMs)
+    var secondaryPreference by mutableStateOf<SecondaryPreference?>(null)
     var current by mutableStateOf<Entry?>(first)
         private set
     var fromRemote by mutableStateOf(false)
@@ -22,7 +23,10 @@ internal class MoviePlayback(first: Entry, nowMs: () -> Long) {
         // A countdown or a remote command can run before the timer coroutine on the same frame.
         current = target?.takeUnless { sleep.alarm?.remainingMs() == 0L }
         fromRemote = current != null && remote
-        if (current == null) sleep.set(0)
+        if (current == null) {
+            sleep.set(0)
+            secondaryPreference = null
+        }
     }
 
     fun expire(expected: MovieSleepTimer.Alarm): Boolean {

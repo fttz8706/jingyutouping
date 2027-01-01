@@ -320,7 +320,7 @@ private fun LibrarySession(
         }
         key(playing) {
             LibraryMovie(session, folder, playing, store, next, catalog.sidecars(playing), remote,
-                queue, active.fromRemote, active.sleep, autoplay, speed, { speed = it }, ip, select = { target ->
+                queue, active, autoplay, speed, { speed = it }, ip, select = { target ->
                     if (target != playing && target in queue.entries) change(target, fromRemote = true)
                 }, onRefresh = { go(folder, playing.name) }, onLogin = ::disconnect) { advance ->
                 change(if (advance) next else null)

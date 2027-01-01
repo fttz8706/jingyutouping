@@ -38,12 +38,13 @@ internal data class CaptionFile(val entry: Entry, val language: String?) {
     val label get() = if (language == null) "外挂 ${format.label}" else "外挂 ${format.label} · ${languageName(language)}"
 }
 
-internal fun List<CaptionFile>.preferredFile(language: String?): Int {
+internal fun List<CaptionFile>.preferredFile(language: String?, excluded: Int = -1): Int {
     if (isEmpty() || language == "off") return -1
-    if (language == null) return 0
-    val exact = indexOfFirst { it.language == language }
+    if (language == null) return indices.firstOrNull { it != excluded } ?: -1
+    val exact = indices.firstOrNull { it != excluded && get(it).language == language } ?: -1
     if (exact >= 0) return exact
-    return indexOfFirst { it.language?.substringBefore('-') == language.substringBefore('-') }
+    val base = language.substringBefore('-')
+    return indices.firstOrNull { it != excluded && get(it).language?.substringBefore('-') == base } ?: -1
 }
 
 internal val playbackSpeeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
