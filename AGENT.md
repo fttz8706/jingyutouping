@@ -24,6 +24,7 @@
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
+| 字幕样式 | `library/SubtitleStyle.kt` 定义选项，`LibraryStore.subtitleStyle` 读写当前档案并兼容原字号、背景。电视预览和保存见 `ui/SubtitleStyleOption.kt`，样式转换见 `ui/SubtitleRendering.kt`。外挂预览与实播共用 `SubtitleOverlay.kt`。内嵌文字由 Media3 绘制，片源定位优先。 |
 | 双语字幕 | `ui/DualSubtitles.kt` 分别加载两轨，按同一播放位置和各自的偏移查找对白。`MoviePlayback` 只在连续播放期间保留副轨语言和格式，切集重选新目录条目。`SecondarySubtitleOption.kt` 管遥控器操作，`SubtitleOverlay.kt` 负责避开控制条。手机仍只控制主轨。 |
 | 外挂字幕 | `library/Catalog.kt` 匹配完整片名和语言，`SmbLibrary.kt` 只读当前目录授权文件。`SubtitleText.kt` 解析 SRT、ASS、SSA、WebVTT 纯文本，`Subtitles.kt` 处理编码、重叠与跳转。`ui/SubtitleSelection.kt` 管切轨，`LibraryMovie.kt` 独立读取和校时。字幕失败时保留视频与切换入口。 |
 | 观看档案 | `ui/WatchProfileHost.kt` 和 `ui/WatchProfilePanel.kt` 管理选择。进入档案管理时 `ui/LibraryScreen.kt` 断开 SMB 并销毁旧会话。`library/WatchProfiles.kt` 以 UUID 分开存储，初始档案原地沿用旧数据。新增读写入口要传入当前档案，含 `LoginVault` 的凭据绑定。 |
