@@ -270,12 +270,35 @@ internal class LibraryStore(
         get() = settings.getBoolean("autoplay", false)
         set(value) = settings.edit { putBoolean("autoplay", value) }
 
+    // Read one snapshot and keep the original size and background keys for existing profiles.
+    var subtitleStyle: SubtitleStyle
+        get() {
+            val saved = settings.all
+            val defaults = SubtitleStyle()
+            return SubtitleStyle(
+                size = (saved["subtitleSize"] as? Int)?.takeIf { it in 0..2 } ?: defaults.size,
+                background = saved["subtitleBackground"] as? Boolean ?: defaults.background,
+                opacity = (saved["subtitleOpacity"] as? Int)?.takeIf { it in SubtitleStyle.opacities } ?: defaults.opacity,
+                color = SubtitleColor.entries.firstOrNull { it.name == saved["subtitleColor"] } ?: defaults.color,
+                outline = saved["subtitleOutline"] as? Boolean ?: defaults.outline,
+                position = SubtitlePosition.entries.firstOrNull { it.name == saved["subtitlePosition"] } ?: defaults.position
+            )
+        }
+        set(value) = settings.edit {
+            putInt("subtitleSize", value.size.coerceIn(0, 2))
+            putBoolean("subtitleBackground", value.background)
+            putInt("subtitleOpacity", value.opacity.takeIf { it in SubtitleStyle.opacities } ?: SubtitleStyle().opacity)
+            putString("subtitleColor", value.color.name)
+            putBoolean("subtitleOutline", value.outline)
+            putString("subtitlePosition", value.position.name)
+        }
+
     var subtitleSize: Int
-        get() = settings.getInt("subtitleSize", 1).coerceIn(0, 2)
+        get() = subtitleStyle.size
         set(value) = settings.edit { putInt("subtitleSize", value.coerceIn(0, 2)) }
 
     var subtitleBackground: Boolean
-        get() = settings.getBoolean("subtitleBackground", true)
+        get() = subtitleStyle.background
         set(value) = settings.edit { putBoolean("subtitleBackground", value) }
 
     fun point(id: String): Long =

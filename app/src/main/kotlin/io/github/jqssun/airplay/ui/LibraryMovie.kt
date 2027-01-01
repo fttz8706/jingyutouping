@@ -40,7 +40,6 @@ import io.github.jqssun.airplay.ui.theme.*
 import io.github.jqssun.airplay.service.LocalProblem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import androidx.media3.ui.CaptionStyleCompat
 import org.json.JSONObject
 import java.util.UUID
 
@@ -131,8 +130,11 @@ internal fun LibraryMovie(
     val sidecar = sidecars.getOrNull(fileIndex)
     val primaryRead = rememberSubtitleRead(sidecar) { library.subtitles(folder, it) }
     val captions = primaryRead.captions
-    var size by remember { mutableIntStateOf(store.subtitleSize) }
-    var backdrop by remember { mutableStateOf(store.subtitleBackground) }
+    var style by remember(store) { mutableStateOf(store.subtitleStyle) }
+    fun saveStyle(value: SubtitleStyle) {
+        store.subtitleStyle = value
+        style = value
+    }
     LaunchedEffect(sidecar) { viewing.offset = 0 }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     LeaveWhenHidden { player?.pause() }
@@ -513,11 +515,7 @@ internal fun LibraryMovie(
         closeMenu()
         return true
     }
-    val spSize = listOf(17, 22, 28)[size]
-    val captionStyle = remember(backdrop) {
-        CaptionStyleCompat(android.graphics.Color.WHITE, if (backdrop) 0xb3000000.toInt() else 0, 0,
-            CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null)
-    }
+    val captionStyle = remember(style) { style.embeddedStyle() }
     val cues by remember(captions, secondaryRead.captions) {
         derivedStateOf { subtitlePairAt(captions, secondaryRead.captions, current, viewing.offset, secondary.offset) }
     }
@@ -558,9 +556,13 @@ internal fun LibraryMovie(
             update = { view ->
                 view.player = player
                 view.subtitleView?.apply {
-                    visibility = if (useFile || mode == CaptionMode.OFF) android.view.View.GONE else android.view.View.VISIBLE
+                    visibility = if (menu || counting || useFile || mode == CaptionMode.OFF) {
+                        android.view.View.GONE
+                    } else android.view.View.VISIBLE
                     setApplyEmbeddedStyles(false)
-                    setFractionalTextSize(spSize / 540f)
+                    setFractionalTextSize(style.textSize / 540f)
+                    // Media3 uses the bottom margin only for cues without an explicit line.
+                    setBottomPaddingFraction(style.bottomInset(visible) / 540f)
                     setStyle(captionStyle)
                 }
             }
@@ -574,22 +576,23 @@ internal fun LibraryMovie(
                 .background(Ink).padding(horizontal = 18.dp, vertical = 8.dp), color = Apricot, fontSize = 16.sp)
         }
         if (!menu && !counting && !embeddedActive) {
-            SubtitleOverlay(cues.primary, cues.secondary, spSize, backdrop, visible)
+            SubtitleOverlay(cues.primary, cues.secondary, style, visible)
         }
         if (counting && next != null) {
             NextEpisode(next.name, viewing.countdown, { done(true) }, { done(false) },
                 skippedCredits = timeline.end == EpisodeEnd.SKIPPED_CREDITS)
         } else if (menu) {
-            MovieMenu(remote, audioName, captionName, size, backdrop, stats = stats,
+            MovieMenu(remote, audioName, captionName, style.size, style.background, stats = stats,
                 onAudio = onAudio, onSubtitle = onSubtitle,
-                onSize = { size = (size + 1) % 3; store.subtitleSize = size },
-                onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
+                onSize = { saveStyle(style.copy(size = (style.size + 1) % 3)) },
+                onBackdrop = { saveStyle(style.copy(background = !style.background)) },
                 extras = {
                     if (secondary.showOption) {
                         SecondarySubtitleOption(secondaryName, secondary.offset, secondaryRead.captions != null,
                             onNext = { secondary.next(subtitle.fileIndex) },
                             onOffset = { secondary.offset = it })
                     }
+                    SubtitleStyleOption(style, ::saveStyle)
                     MovieBookmarkOption(id, { menuPlayer()?.bookmarkPosition() }, store.profile, ::jumpToPosition)
                     MovieTimeOption(current, duration, viewing.range, ::jumpToPosition)
                     ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->
