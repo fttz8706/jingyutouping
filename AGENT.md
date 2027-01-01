@@ -24,6 +24,7 @@
 | 镜像音画测量 | N11 见[实验步骤](docs/mirror-sync-study.md)和 `tools/mirror_sync.py`。外录测量声音减画面的时差。不要把缓冲量当成实际偏差。电视手调见 `ui/CastActions.kt` 与 `renderer/MirrorTiming.kt`。 |
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
+| 观看档案 | `ui/WatchProfileHost.kt` 和 `ui/WatchProfilePanel.kt` 管理选择。进入档案管理时 `ui/LibraryScreen.kt` 断开 SMB 并销毁旧会话。`library/WatchProfiles.kt` 以 UUID 分开存储，初始档案原地沿用旧数据。新增读写入口要传入当前档案，含 `LoginVault` 的凭据绑定。 |
 | 排序与筛选 | `ui/MovieOrderPanel.kt` 暂存选项，`ui/MovieDirectoryView.kt` 按会话和目录保留选择与焦点。`library/MovieDirectory.kt` 供列表、海报、选集和搜索共用。推荐和连播继续使用原 `Catalog` 和 `MovieQueue.next`，手动队列优先。 |
 | 影片详情 | `ui/LibraryScreen.kt` 将选片映射回本次目录。`ui/MovieDetails.kt` 仅在主动查看时读取，退出取消。`library/SmbLibrary.kt` 复核目录和文件版本，`library/MovieProbe.kt` 用 Media3 限量提取轨道。`ui/MovieDetailsPanel.kt` 保留返回和播放。 |
 | 新增影片 | `ui/LibraryScreen.kt` 按顺序处理已授权目录，进入专区、刷新和播放前重读本目录。`library/NewMovieStore.kt` 只为完整目录记录版本摘要和发现时间，首次读取建立基线。`ui/NewMoviePanel.kt` 分别显示发现时间和 SMB 文件修改时间。 |
