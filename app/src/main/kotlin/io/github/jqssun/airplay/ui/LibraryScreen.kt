@@ -64,11 +64,24 @@ internal fun LibraryContent(
     ip: String, browse: suspend (SmbLibrary, Folder) -> Catalog,
     loginStore: LibraryStore? = null, leave: () -> Unit
 ) {
+    val app = LocalContext.current.applicationContext
+    WatchProfileHost(leave) { profile, manage ->
+        val store = remember(profile, loginStore) {
+            loginStore?.takeIf { it.profile == profile } ?: LibraryStore(app, profile)
+        }
+        LibrarySession(ip, browse, store, manage, leave)
+    }
+}
+
+@Composable
+private fun LibrarySession(
+    ip: String, browse: suspend (SmbLibrary, Folder) -> Catalog, store: LibraryStore,
+    manageProfiles: () -> Unit, leave: () -> Unit
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val checks = LocalCheckHistory.current
-    val store = loginStore ?: remember { LibraryStore(context.applicationContext) }
-    val discoveries = remember { NewMovieStore(context) }
+    val discoveries = remember { NewMovieStore(context, store.profile) }
     var favorites by remember { mutableStateOf(store.favorites) }
     var autoplay by remember { mutableStateOf(store.autoplay) }
     var library by remember { mutableStateOf<SmbLibrary?>(null) }
@@ -145,6 +158,10 @@ internal fun LibraryContent(
             current = source
             updating = source
         }
+    }
+    fun profiles() {
+        disconnect()
+        manageProfiles()
     }
     fun up() {
         val parent = folder?.parent()
@@ -320,7 +337,7 @@ internal fun LibraryContent(
             }
             session == null || folder == null -> key(original, folder, ip) {
                 ShareForm(folder, favorites, ::saveFavorites, ::editAddress, original, store,
-                    allowSaved = { latestIp == ip && context.hasLocalNetwork() }) { location, login ->
+                    allowSaved = { latestIp == ip && context.hasLocalNetwork() }, onProfiles = ::profiles) { location, login ->
                     go(location)
                     library = login
                 }
@@ -429,7 +446,7 @@ internal fun LibraryContent(
                 onAutoplay = { autoplay = !autoplay; store.autoplay = autoplay },
                 onRefresh = { go(folder, cursor.file) }, onUp = ::up, onClose = ::disconnect,
                 full = favorites.size >= LibraryStore.MAX_FOLDERS, onRecent = { selection = cursor.file; recentOnly = true },
-                onNewMovies = { showNewMovies() },
+                onNewMovies = { showNewMovies() }, onProfiles = ::profiles,
                 cursor = cursor,
                 loginSession = session.takeIf { ip == loginIp }, disconnectOnUnpin = folder == savedSource,
                 loadDetails = if (ip.isBlank() || ip != loginIp || !context.hasLocalNetwork()) null else { item ->
@@ -448,6 +465,7 @@ internal fun ShareForm(
     initial: Folder?, favorites: List<Folder>, save: (List<Folder>) -> Unit,
     editAddress: (Folder?) -> Unit, original: Folder? = null,
     store: LibraryStore? = null, allowSaved: () -> Boolean = { false },
+    onProfiles: (() -> Unit)? = null,
     connect: (Folder, SmbLibrary) -> Unit
 ) {
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
@@ -489,7 +507,7 @@ internal fun ShareForm(
         }, close = {
             target = if (favorites.isEmpty()) first else savedFocus
             picker = false
-        }, editAddress = editAddress) { choice ->
+        }, editAddress = editAddress, libraryStore = store) { choice ->
             host = choice?.host.orEmpty()
             path = choice?.label.orEmpty()
             account = ""
@@ -531,9 +549,12 @@ internal fun ShareForm(
                 CastButton("取消更新", Icons.Rounded.Close) { editAddress(null) }
             } else {
                 Text("家庭媒体库", fontSize = 38.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                if (store != null && onProfiles != null) {
+                    CastButton("观看档案", Icons.Rounded.Person, Modifier.fillMaxWidth(),
+                        trailing = store.profile.name, onClick = onProfiles)
+                }
                 Note("在 Mac 的「系统设置 → 通用 → 共享」中开启文件共享，为专用账户提供只读权限。")
-                Note("输入同一家庭网络中 Mac 的 IP 和共享名称。播放时请让 Mac 保持唤醒。")
-                Note("默认仅本次登录。打开收藏后，可主动选择在本电视记住登录。")
+                Note("在同一家庭网络中输入 Mac 的 IP 和共享名称，播放时请保持 Mac 唤醒。默认仅本次登录。")
                 val saved = favorites.firstOrNull { it.host == host && it.label == path }
                 if (saved != null && store != null && account.isEmpty() && password.isEmpty()) {
                     SavedLoginOption(saved, store, allowSaved, connect) {
@@ -598,6 +619,7 @@ internal fun LibraryBrowser(
     loginSession: SmbLibrary? = null, disconnectOnUnpin: Boolean = false,
     cursor: DirectoryCursor = remember(folder, account, catalog) { DirectoryCursor() },
     onNewMovies: (() -> Unit)? = null,
+    onProfiles: (() -> Unit)? = null,
     loadDetails: (suspend (Entry) -> MovieDetails)? = null
 ) {
     val target = remember { FocusRequester() }
@@ -786,7 +808,7 @@ internal fun LibraryBrowser(
         return
     }
     if (playlists) {
-        PlaylistPanel(folder, account, catalog, queue, close = { playlists = false }) { restored ->
+        PlaylistPanel(folder, account, catalog, queue, store.profile, close = { playlists = false }) { restored ->
             playlists = false
             arranging = false
             directoryIndex = 0
@@ -876,6 +898,8 @@ internal fun LibraryBrowser(
                 Modifier.fillMaxWidth(), onClick = onAutoplay)
             if (!queueOnly) CastButton("刷新目录", Icons.Rounded.Refresh, Modifier.fillMaxWidth()
                 .thenIf(catalog.items.isEmpty() && !filtering) { focusRequester(target) }, onClick = onRefresh)
+            if (onProfiles != null) CastButton("断开并切换档案", Icons.Rounded.Person, Modifier.fillMaxWidth(),
+                detail = store.profile.name, onClick = onProfiles)
             CastButton("断开连接", Icons.Rounded.PowerSettingsNew, Modifier.fillMaxWidth(), onClick = onClose)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {

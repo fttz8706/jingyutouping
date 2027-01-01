@@ -43,10 +43,10 @@ internal fun ShelfHeading(title: String, detail: String) {
 @Composable
 internal fun SavedFolders(
     folders: List<Folder>, save: (List<Folder>) -> Unit, close: () -> Unit,
-    editAddress: (Folder) -> Unit, use: (Folder?) -> Unit
+    editAddress: (Folder) -> Unit, libraryStore: LibraryStore? = null, use: (Folder?) -> Unit
 ) {
     val context = LocalContext.current
-    val store = remember { LibraryStore(context.applicationContext) }
+    val store = libraryStore ?: remember { LibraryStore(context.applicationContext) }
     var alias by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Folder?>(null) }
     var selected by remember { mutableIntStateOf(0) }
@@ -229,7 +229,7 @@ internal fun RecentBrowser(
                     }
                     confirmAll = !confirmAll
                 }
-                if (confirmAll) Note("将清除所有共享和账户的进度与已看标记。按返回键取消。")
+                if (confirmAll) Note("将清除当前档案在所有共享和账户的进度与已看标记。按返回键取消。")
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (result == null || target != null) {

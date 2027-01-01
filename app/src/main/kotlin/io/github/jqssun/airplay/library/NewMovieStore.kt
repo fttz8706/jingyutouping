@@ -19,8 +19,13 @@ import kotlinx.coroutines.withContext
 internal data class NewMovie(val entry: Entry, val discoveredAt: Long)
 
 /** Only a fresh, authorized listing can supply titles. No stored record can be played on its own. */
-internal class NewMovieStore(context: Context) {
+internal class NewMovieStore(context: Context, private val profile: WatchProfile = WatchProfile.DEFAULT) {
     private val app = context.applicationContext
+    private val profileDirectory get() = app.noBackupFilesDir?.let { File(it, profile.storageName("new_movies_v1")) }
+
+    suspend fun deleteProfileFiles(): Boolean = lock.withLock {
+        profile.id != null && profileDirectory?.deleteRecursively() == true
+    }
 
     suspend fun scan(
         folder: Folder, account: String, catalog: Catalog, now: Long = System.currentTimeMillis()
@@ -29,7 +34,7 @@ internal class NewMovieStore(context: Context) {
         // Serialize across store instances before dispatching so slower scans cannot overtake later ones.
         return lock.withLock {
             withContext(Dispatchers.IO) {
-                val directory = File(app.noBackupFilesDir ?: throw IOException(), "new_movies_v1")
+                val directory = profileDirectory ?: throw IOException()
                 val path = File(directory, folderIdentity(folder, account))
                 val file = AtomicFile(path)
                 val previous = read(file)

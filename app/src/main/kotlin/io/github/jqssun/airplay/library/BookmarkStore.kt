@@ -8,8 +8,8 @@ internal data class MovieBookmark(val positionMs: Long, val name: String)
 internal enum class BookmarkResult { SAVED, INVALID, DUPLICATE, FULL, STALE, ERROR }
 
 /** The caller supplies Entry.identity for the current movie. Bookmarks outlive resume records. */
-internal class BookmarkStore(context: Context) {
-    private val prefs = context.getSharedPreferences("bookmarks", Context.MODE_PRIVATE)
+internal class BookmarkStore(context: Context, profile: WatchProfile = WatchProfile.DEFAULT) {
+    private val prefs = context.getSharedPreferences(profile.storageName(PREFS), Context.MODE_PRIVATE)
 
     private fun cleanName(name: String): String? {
         if (name.any { it.isISOControl() }) return null
@@ -53,6 +53,11 @@ internal class BookmarkStore(context: Context) {
     }
 
     companion object {
+        private const val PREFS = "bookmarks"
+        fun deleteProfileData(context: Context, profile: WatchProfile) = synchronized(lock) {
+            profile.deletePreferences(context, PREFS)
+        }
+
         const val MAX_BOOKMARKS = 50
         const val MAX_NAME = 32
         private val ID = Regex("[0-9a-f]{64}")

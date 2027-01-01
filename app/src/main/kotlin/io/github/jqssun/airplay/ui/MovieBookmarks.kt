@@ -37,19 +37,23 @@ import kotlinx.coroutines.withContext
 private fun MovieBookmark.time() = clockTime(positionMs) + "." + (positionMs % 1000).toString().padStart(3, '0')
 
 @Composable
-internal fun MovieBookmarkOption(id: String, position: () -> Long?, seek: (Long) -> Boolean) {
-    var open by remember(id) { mutableStateOf(false) }
+internal fun MovieBookmarkOption(
+    id: String, position: () -> Long?, profile: WatchProfile = WatchProfile.DEFAULT, seek: (Long) -> Boolean
+) {
+    var open by remember(profile, id) { mutableStateOf(false) }
     CastButton("影片书签", Icons.Rounded.Star, Modifier.fillMaxWidth(),
         detail = "记录当前位置，或跳转到已保存的片段") { open = true }
-    if (open) key(id) { BookmarkDialog(id, position, seek) { open = false } }
+    if (open) key(profile, id) { BookmarkDialog(id, position, profile, seek) { open = false } }
 }
 
 private enum class BookmarkPage { LIST, DETAIL, RENAME, DELETE }
 
 @Composable
-private fun BookmarkDialog(id: String, position: () -> Long?, seek: (Long) -> Boolean, close: () -> Unit) {
+private fun BookmarkDialog(
+    id: String, position: () -> Long?, profile: WatchProfile, seek: (Long) -> Boolean, close: () -> Unit
+) {
     val context = LocalContext.current
-    val store = remember { BookmarkStore(context.applicationContext) }
+    val store = remember(profile) { BookmarkStore(context.applicationContext, profile) }
     val scope = rememberCoroutineScope()
     var marks by remember { mutableStateOf<List<MovieBookmark>?>(null) }
     var page by remember { mutableStateOf(BookmarkPage.LIST) }

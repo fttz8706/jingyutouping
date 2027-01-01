@@ -10,6 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.WeakHashMap
 
 internal data class ResumeRow(val entry: Entry, val id: String, val position: Long, val savedAt: Long)
 
@@ -20,14 +21,56 @@ internal fun folderIdentity(folder: Folder, account: String): String {
         .joinToString("") { it.toInt().and(255).toString(16).padStart(2, '0') }
 }
 
-/** Only explicit preferences and bounded, opaque resume records. */
-internal class LibraryStore(context: Context, private val vault: LoginVault) {
-    constructor(context: Context) : this(context, LoginVault(context.applicationContext))
-    private val settings = context.getSharedPreferences("library", Context.MODE_PRIVATE)
-    private val history = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
+// Empty live preference handles and flush pending apply() writes before removing the backing file.
+internal fun WatchProfile.deletePreferences(context: Context, base: String): Boolean {
+    if (id == null) return false
+    val file = storageName(base)
+    val flushed = context.getSharedPreferences(file, Context.MODE_PRIVATE).edit().clear().commit()
+    return context.deleteSharedPreferences(file) && flushed
+}
 
-    private val watched = context.getSharedPreferences("finished", Context.MODE_PRIVATE)
-    private val skips = context.getSharedPreferences("episode_skips", Context.MODE_PRIVATE)
+/** Only explicit preferences and bounded, opaque resume records. */
+internal class LibraryStore(
+    context: Context, private val vault: LoginVault, val profile: WatchProfile = vault.profile
+) {
+    constructor(context: Context, profile: WatchProfile = WatchProfile.DEFAULT) :
+        this(context, LoginVault(context.applicationContext, profile), profile)
+
+    init { require(profile.id == vault.profile.id) }
+
+    private val app = context.applicationContext
+    private fun preferences(base: String) = app.getSharedPreferences(profile.storageName(base), Context.MODE_PRIVATE)
+    private val settings = preferences(SETTINGS)
+    private val history = preferences(HISTORY)
+    private val watched = preferences(WATCHED)
+    private val skips = preferences(SKIPS)
+
+    // Access only under favoritesLock. Changes to another profile cannot cancel a pending save.
+    private var favoriteRevision: Long
+        get() = revisions[settings] ?: 0L
+        set(value) { revisions[settings] = value }
+
+    /** Called on IO after leaving the profile. Each store uses the same lock as its writers. */
+    suspend fun deleteProfileData(): Boolean {
+        if (profile.id == null) return false
+        return try {
+            val cleared = synchronized(favoritesLock) {
+                favoriteRevision++
+                profile.deletePreferences(app, SETTINGS)
+            }
+            listOf(
+                cleared, vault.deleteProfileFiles(),
+                profile.deletePreferences(app, HISTORY),
+                profile.deletePreferences(app, WATCHED),
+                profile.deletePreferences(app, SKIPS),
+                PlaylistStore.deleteProfileData(app, profile),
+                BookmarkStore.deleteProfileData(app, profile),
+                NewMovieStore(app, profile).deleteProfileFiles()
+            ).all { it }
+        } catch (_: SecurityException) {
+            false
+        }
+    }
 
     fun skipSettings(folder: Folder, account: String): SkipSettings {
         val saved = skips.all[folderIdentity(folder, account)] as? String ?: return SkipSettings()
@@ -211,8 +254,12 @@ internal class LibraryStore(context: Context, private val vault: LoginVault) {
 
     companion object {
         const val MAX_FOLDERS = 8
+        private const val SETTINGS = "library"
+        private const val HISTORY = "resume"
+        private const val WATCHED = "finished"
+        private const val SKIPS = "episode_skips"
         private val favoritesLock = Any()
-        private var favoriteRevision = 0L
+        private val revisions = WeakHashMap<SharedPreferences, Long>()
     }
 
     var posterView: Boolean

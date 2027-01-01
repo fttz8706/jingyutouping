@@ -43,12 +43,15 @@ private fun deviceKey(create: Boolean): SecretKey? {
 /** One opaque file per saved login. The caller publishes a fresh handle only after save succeeds. */
 internal class LoginVault(
     private val context: Context,
+    val profile: WatchProfile = WatchProfile.DEFAULT,
     private val key: (create: Boolean) -> SecretKey? = ::deviceKey
 ) {
-    private fun file(id: UUID) = File(requireNotNull(context.noBackupFilesDir), "login-$id")
+    // The default profile keeps the existing file names and authenticated data byte for byte.
+    private val scope = profile.storageName("login")
+    private fun file(id: UUID) = File(requireNotNull(context.noBackupFilesDir), "$scope-$id")
 
     private fun binding(id: UUID, folder: Folder) =
-        "login/$VERSION/$id/${folder.host}/${folder.label}".toByteArray(Charsets.UTF_8)
+        "$scope/$VERSION/$id/${folder.host}/${folder.label}".toByteArray(Charsets.UTF_8)
 
     private fun valid(login: SavedLogin) = login.serverGuid != ZERO &&
         login.account.length in 1..MAX_CHARS && login.account.isNotBlank() && login.account.none { it.isISOControl() } &&
@@ -125,6 +128,14 @@ internal class LoginVault(
     fun delete(id: UUID) {
         // Revocation removes the handle independently, including when the keystore is unavailable.
         try { file(id).delete() } catch (_: Exception) {}
+    }
+
+    /** Include orphaned ciphertext left by an interrupted save, without opening the keystore. */
+    fun deleteProfileFiles(): Boolean {
+        if (profile.id == null) return false
+        val files = context.noBackupFilesDir?.listFiles { _, name -> name.startsWith("$scope-") }
+            ?: return false
+        return files.all { it.delete() || !it.exists() }
     }
 
     private companion object {

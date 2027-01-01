@@ -588,7 +588,7 @@ internal fun LibraryMovie(
                 onSize = { size = (size + 1) % 3; store.subtitleSize = size },
                 onBackdrop = { backdrop = !backdrop; store.subtitleBackground = backdrop },
                 extras = {
-                    MovieBookmarkOption(id, { menuPlayer()?.bookmarkPosition() }, ::jumpToPosition)
+                    MovieBookmarkOption(id, { menuPlayer()?.bookmarkPosition() }, store.profile, ::jumpToPosition)
                     MovieTimeOption(current, duration, viewing.range, ::jumpToPosition)
                     ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->
                         store.setSkipSettings(folder, library.account, settings)

@@ -28,8 +28,8 @@ internal data class SavedPlaylist(val name: String, val ids: List<String>) {
 internal enum class PlaylistResult { SAVED, INVALID, DUPLICATE, FULL, STALE, ERROR }
 
 /** One preference per named list. Only a successful login's current listing can recover file names. */
-internal class PlaylistStore(context: Context) {
-    private val prefs = context.getSharedPreferences("playlists", Context.MODE_PRIVATE)
+internal class PlaylistStore(context: Context, profile: WatchProfile = WatchProfile.DEFAULT) {
+    private val prefs = context.getSharedPreferences(profile.storageName(PREFS), Context.MODE_PRIVATE)
 
     private fun prefix(folder: Folder, account: String) = "v1/${folderIdentity(folder, account)}/"
 
@@ -78,6 +78,11 @@ internal class PlaylistStore(context: Context) {
     }
 
     companion object {
+        private const val PREFS = "playlists"
+        fun deleteProfileData(context: Context, profile: WatchProfile) = synchronized(lock) {
+            profile.deletePreferences(context, PREFS)
+        }
+
         const val MAX_LISTS = 30
         const val MAX_NAME = 32
         private val ID = Regex("[0-9a-f]{64}")

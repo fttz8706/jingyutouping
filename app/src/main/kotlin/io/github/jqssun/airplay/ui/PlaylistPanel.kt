@@ -35,11 +35,11 @@ import kotlinx.coroutines.withContext
 /** Accessed only after a successful directory listing. Only an explicit load changes the live queue. */
 @Composable
 internal fun PlaylistPanel(
-    folder: Folder, account: String, catalog: Catalog, queue: MovieQueue,
+    folder: Folder, account: String, catalog: Catalog, queue: MovieQueue, profile: WatchProfile,
     close: () -> Unit, load: (MovieQueue) -> Unit
 ) {
     val context = LocalContext.current
-    val store = remember { PlaylistStore(context.applicationContext) }
+    val store = remember(profile) { PlaylistStore(context.applicationContext, profile) }
     val scope = rememberCoroutineScope()
     var lists by remember { mutableStateOf<List<SavedPlaylist>?>(null) }
     var selected by remember { mutableStateOf<SavedPlaylist?>(null) }
