@@ -27,7 +27,7 @@ import io.github.jqssun.airplay.ui.theme.Mist
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private fun movieSize(bytes: Long) = when {
+internal fun movieSize(bytes: Long) = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1L.shl(20) -> "%.1f KiB".format(Locale.ROOT, bytes / 1024.0)
     bytes < 1L.shl(30) -> "%.1f MiB".format(Locale.ROOT, bytes / 1_048_576.0)

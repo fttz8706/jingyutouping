@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jqssun.airplay.library.Catalog
 import io.github.jqssun.airplay.library.Entry
+import io.github.jqssun.airplay.library.MovieDirectory
+import io.github.jqssun.airplay.library.MovieFilter
 import io.github.jqssun.airplay.library.MovieSearch
 import io.github.jqssun.airplay.ui.theme.Apricot
 import io.github.jqssun.airplay.ui.theme.Mist
@@ -29,8 +31,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** A detour to details keeps the query and index. Leaving search drops both. */
-internal class MovieSearchCursor(catalog: Catalog) {
-    val search = MovieSearch(catalog.items)
+internal class MovieSearchCursor(directory: MovieDirectory) {
+    val search = MovieSearch(directory.files)
+    val scope = if (directory.filter == MovieFilter.ALL) "本目录" else "本目录 · ${directory.filter.label}"
     var query by mutableStateOf("")
     var selected: Entry? = null
 }
@@ -85,8 +88,8 @@ internal fun MovieSearchPanel(
         if (catalog.limited) Text("目录过大，只搜索已读取的影片，默认连播已暂停。", color = Apricot, fontSize = 15.sp)
         Text(when {
             results == null -> "正在筛选本目录影片…"
-            results.isEmpty() -> if (query.isBlank()) "本目录没有可搜索的影片" else "没有匹配的影片"
-            else -> notice ?: "本目录  ${results.size} 部    ·    下键选择    ·    确认键播放    ·    右键加入或移出队列"
+            results.isEmpty() -> if (query.isBlank()) "${cursor.scope}没有可搜索的影片" else "没有匹配的影片"
+            else -> notice ?: "${cursor.scope}  ${results.size} 部    ·    下键选择    ·    确认键播放    ·    右键加入或移出队列"
         }, color = Mist, fontSize = 15.sp)
         if (!results.isNullOrEmpty()) key(query) {
             val index = remember(results) { results.indexOfFirst { it == cursor.selected }.coerceAtLeast(0) }

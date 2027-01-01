@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jqssun.airplay.library.Entry
 import io.github.jqssun.airplay.library.LibraryItem
+import io.github.jqssun.airplay.library.MovieDirectory
 import io.github.jqssun.airplay.library.MovieQueue
 import io.github.jqssun.airplay.library.SeriesGroup
 import io.github.jqssun.airplay.library.SeriesIndex
@@ -49,7 +50,8 @@ private const val POSTER_COLUMNS = 4
 internal fun PosterGrid(
     entries: List<LibraryItem>, initialIndex: Int, target: FocusRequester,
     queue: MovieQueue, suggested: Entry?, progress: (Entry) -> Pair<Long, Boolean>,
-    series: SeriesIndex, image: @Composable (LibraryItem) -> Bitmap?, onFocus: (Int) -> Unit,
+    series: SeriesIndex, directory: MovieDirectory,
+    image: @Composable (LibraryItem) -> Bitmap?, onFocus: (Int) -> Unit,
     onOpen: (LibraryItem) -> Unit, onToggle: (Entry) -> Unit, onDetails: ((Entry) -> Unit)?
 ) {
     val scroll = rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
@@ -125,9 +127,12 @@ internal fun PosterGrid(
                         .padding(start = 9.dp, end = 9.dp, top = 36.dp, bottom = 9.dp)) {
                         Text(item.name, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        remember(directory, item) { directory.sortDetail(item) }?.let {
+                            Text(it, fontSize = 11.sp, color = Mist, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             val detail = when (item) {
-                                is SeriesGroup -> item.summary
+                                is SeriesGroup -> directory.summary(item)
                                 is Entry -> when {
                                     item.directory -> "文件夹"
                                     item == suggested -> "推荐下一集"
