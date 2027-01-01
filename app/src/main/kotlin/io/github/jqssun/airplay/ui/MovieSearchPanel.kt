@@ -28,24 +28,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** A view of the current listing only. Disposing this panel drops both the query and its index. */
+/** A detour to details keeps the query and index. Leaving search drops both. */
+internal class MovieSearchCursor(catalog: Catalog) {
+    val search = MovieSearch(catalog.items)
+    var query by mutableStateOf("")
+    var selected: Entry? = null
+}
+
 @Composable
 internal fun MovieSearchPanel(
-    catalog: Catalog, notice: String?, close: () -> Unit,
-    showResults: @Composable (List<Entry>, FocusRequester) -> Unit
+    catalog: Catalog, notice: String?, cursor: MovieSearchCursor, close: () -> Unit,
+    showResults: @Composable (List<Entry>, FocusRequester, Int) -> Unit
 ) {
     val input = remember { FocusRequester() }
     val first = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val search = remember(catalog) { MovieSearch(catalog.items) }
-    var query by remember { mutableStateOf("") }
+    val query = cursor.query
     // Invalidate the previous list immediately, including while a fast second query is pending.
     var matches by remember(query) { mutableStateOf<List<Entry>?>(null) }
-    var submitted by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { input.requestFocusUntilLanded() }
+    var submitted by remember { mutableStateOf(cursor.selected != null) }
+    LaunchedEffect(Unit) { if (cursor.selected == null) input.requestFocusUntilLanded() }
     LaunchedEffect(query) {
-        if (query.isNotBlank()) delay(150)
-        matches = withContext(Dispatchers.Default) { search.matches(query) }
+        if (query.isNotBlank() && cursor.selected == null) delay(150)
+        matches = withContext(Dispatchers.Default) { cursor.search.matches(query) }
     }
     val results = matches
     LaunchedEffect(submitted, results) {
@@ -63,7 +68,8 @@ internal fun MovieSearchPanel(
             OutlinedTextField(query, { value ->
                 if (value != query && value.length <= 255) {
                     submitted = false
-                    query = value
+                    cursor.selected = null
+                    cursor.query = value
                 }
             },
                 Modifier.weight(1f).focusRequester(input).onPreviewKeyEvent {
@@ -82,6 +88,9 @@ internal fun MovieSearchPanel(
             results.isEmpty() -> if (query.isBlank()) "本目录没有可搜索的影片" else "没有匹配的影片"
             else -> notice ?: "本目录  ${results.size} 部    ·    下键选择    ·    确认键播放    ·    右键加入或移出队列"
         }, color = Mist, fontSize = 15.sp)
-        if (!results.isNullOrEmpty()) key(query) { showResults(results, first) }
+        if (!results.isNullOrEmpty()) key(query) {
+            val index = remember(results) { results.indexOfFirst { it == cursor.selected }.coerceAtLeast(0) }
+            showResults(results, first, index)
+        }
     }
 }

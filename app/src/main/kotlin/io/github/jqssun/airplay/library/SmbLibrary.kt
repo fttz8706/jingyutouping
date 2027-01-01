@@ -129,7 +129,7 @@ internal class SmbLibrary private constructor(
             val connection = connect(client, folder.host)
             val guid = connection.connectionContext?.serverGuid?.takeUnless { it == ZERO }
             if (listing != null && (listing.guid != guid || !isCurrent(folder, listing))) {
-                throw LibraryFailure("请刷新目录后重新读取封面", action = LibraryAction.REFRESH)
+                throw LibraryFailure("目录已变更，请刷新后重试", action = LibraryAction.REFRESH)
             }
             val auth = login(folder, guid)
             val session = try {
@@ -196,6 +196,18 @@ internal class SmbLibrary private constructor(
     @Synchronized
     private fun isCurrent(folder: Folder, listing: Listing) = listed[folder] === listing
 
+    fun movieDetails(folder: Folder, entry: Entry): MovieDetails {
+        checkAccess(folder)
+        val listing = synchronized(this) { listed[folder] }
+        if (listing == null || !entry.isVideo || listing.catalog.get()?.items?.any { it === entry } != true) {
+            throw LibraryFailure("请刷新目录后重新选择影片", action = LibraryAction.REFRESH)
+        }
+        val details = probeMovie(entry) { openReader(folder, entry, listing) }
+        checkAccess(folder)
+        if (!isCurrent(folder, listing)) throw LibraryFailure("目录已变更，请刷新后重试", action = LibraryAction.REFRESH)
+        return details
+    }
+
     fun posterBytes(folder: Folder, entry: Entry): ByteArray? {
         val listing = synchronized(this) { listed[folder] } ?: return null
         if (listing.catalog.get()?.containsPoster(entry) != true) return null
@@ -238,6 +250,9 @@ internal class SmbLibrary private constructor(
         verify()
         object : MediaReader {
             override fun read(at: Long, buffer: ByteArray, count: Int): Int {
+                if (listing != null && !isCurrent(folder, listing)) {
+                    throw LibraryFailure("目录已变更，请刷新后重试", action = LibraryAction.REFRESH)
+                }
                 val n = try {
                     val read = file.read(buffer, at, 0, count)
                     if (listing != null && at + read == entry.size) verify()

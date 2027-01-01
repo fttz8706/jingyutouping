@@ -50,7 +50,7 @@ internal fun PosterGrid(
     entries: List<LibraryItem>, initialIndex: Int, target: FocusRequester,
     queue: MovieQueue, suggested: Entry?, progress: (Entry) -> Pair<Long, Boolean>,
     series: SeriesIndex, image: @Composable (LibraryItem) -> Bitmap?, onFocus: (Int) -> Unit,
-    onOpen: (LibraryItem) -> Unit, onToggle: (Entry) -> Unit
+    onOpen: (LibraryItem) -> Unit, onToggle: (Entry) -> Unit, onDetails: ((Entry) -> Unit)?
 ) {
     val scroll = rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
     // A row beyond the viewport may not exist yet. Materialize it before moving focus
@@ -89,6 +89,7 @@ internal fun PosterGrid(
                         focused = it.isFocused
                         if (focused) onFocus(index)
                     }
+                    .movieDetailsKeys(file, onDetails)
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.DirectionUp || event.key == Key.DirectionDown) {
                             if (event.type == KeyEventType.KeyDown) {

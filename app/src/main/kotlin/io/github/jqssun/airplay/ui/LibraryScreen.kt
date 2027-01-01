@@ -431,7 +431,13 @@ internal fun LibraryContent(
                 full = favorites.size >= LibraryStore.MAX_FOLDERS, onRecent = { selection = cursor.file; recentOnly = true },
                 onNewMovies = { showNewMovies() },
                 cursor = cursor,
-                loginSession = session.takeIf { ip == loginIp }, disconnectOnUnpin = folder == savedSource)
+                loginSession = session.takeIf { ip == loginIp }, disconnectOnUnpin = folder == savedSource,
+                loadDetails = if (ip.isBlank() || ip != loginIp || !context.hasLocalNetwork()) null else { item ->
+                    runInterruptible(Dispatchers.IO) {
+                        if (latestIp != loginIp || !context.hasLocalNetwork()) throw LibraryFailure("请重新连接共享")
+                        session.movieDetails(folder, item)
+                    }
+                })
             }
         }
     }
@@ -605,7 +611,8 @@ internal fun LibraryBrowser(
     full: Boolean = false, onRecent: () -> Unit = {},
     loginSession: SmbLibrary? = null, disconnectOnUnpin: Boolean = false,
     cursor: DirectoryCursor = remember(folder, account, catalog) { DirectoryCursor() },
-    onNewMovies: (() -> Unit)? = null
+    onNewMovies: (() -> Unit)? = null,
+    loadDetails: (suspend (Entry) -> MovieDetails)? = null
 ) {
     val target = remember { FocusRequester() }
     var arranging by remember { mutableStateOf(false) }
@@ -634,7 +641,10 @@ internal fun LibraryBrowser(
             store.point(id) to store.finished(id)
         }
     }
-    var searching by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
+    var search by remember(folder, account, catalog, queueOnly) { mutableStateOf<MovieSearchCursor?>(null) }
+    var details by remember(folder, account, catalog, queueOnly, loginSession, loadDetails != null) {
+        mutableStateOf<Entry?>(null)
+    }
     var playlists by remember(folder, account, catalog, queueOnly) { mutableStateOf(false) }
     var directoryIndex by remember(catalog, selection, queueOnly) {
         mutableIntStateOf(entries.indexOfFirst {
@@ -646,7 +656,7 @@ internal fun LibraryBrowser(
         if (notice != null) { delay(2200); notice = null }
     }
     fun focused(index: Int) {
-        if (searching) return
+        if (search != null) return
         directoryIndex = index
         if (!queueOnly) cursor.focus(entries[index])
     }
@@ -689,6 +699,21 @@ internal fun LibraryBrowser(
             onQueue(updated)
         }
     }
+    val showDetails: ((Entry) -> Unit)? = if (loadDetails == null || arranging) null else { item ->
+        // Reconciled queues can retain an equal Entry from a previous directory listing.
+        val listed = catalog.items.firstOrNull { it == item && it.isVideo }
+        if (listed != null) {
+            notice = null
+            search?.selected = listed
+            details = listed
+        }
+    }
+    val movie = details
+    if (movie != null && loadDetails != null) {
+        MovieDetailsPage(catalog, movie, loadDetails,
+            onPlay = { details = null; onOpen(movie) }, onClose = { details = null })
+        return
+    }
     @Composable
     fun rows(entries: List<LibraryItem>, scroll: LazyListState, target: FocusRequester, index: Int) {
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -706,7 +731,7 @@ internal fun LibraryBrowser(
                     if (item.directory) 0L to false else progress(item)
                 }
                 CastButton(item.name, if (item.directory) Icons.Rounded.ChevronRight else Icons.Rounded.Movie,
-                    row.onPreviewKeyEvent { event ->
+                    row.movieDetailsKeys(item, showDetails).onPreviewKeyEvent { event ->
                         if (!item.isVideo || event.key != Key.DirectionRight) return@onPreviewKeyEvent false
                         if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
                             if (arranging) {
@@ -732,13 +757,14 @@ internal fun LibraryBrowser(
             }
         }
     }
-    fun search(enabled: Boolean) {
+    fun searchMovies() {
         notice = null
-        searching = enabled
+        search = MovieSearchCursor(catalog)
     }
-    if (searching) {
-        MovieSearchPanel(catalog, notice, { search(false) }) { matches, first ->
-            rows(matches, rememberLazyListState(), first, 0)
+    val searching = search
+    if (searching != null) {
+        MovieSearchPanel(catalog, notice, searching, { search = null; notice = null }) { matches, first, index ->
+            rows(matches, rememberLazyListState(index), first, index)
         }
         return
     }
@@ -761,7 +787,7 @@ internal fun LibraryBrowser(
     Row(Modifier.fillMaxSize().onPreviewKeyEvent {
         if (queueOnly || it.key != Key.Search) false
         else {
-            if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) search(true)
+            if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) searchMovies()
             true
         }
     }, horizontalArrangement = Arrangement.spacedBy(34.dp)) {
@@ -770,12 +796,17 @@ internal fun LibraryBrowser(
             Text("家庭媒体库", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
             Text(folder.host, color = Mist, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
-            if (!queueOnly) CastButton("搜索影片", Icons.Rounded.Search, Modifier.fillMaxWidth()) { search(true) }
+            if (!queueOnly) CastButton("搜索影片", Icons.Rounded.Search, Modifier.fillMaxWidth()) { searchMovies() }
             if (!queueOnly) CastButton(if (grid) "影片列表" else "海报墙",
                 Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
                 notice = null
                 posterView = !posterView
                 store.posterView = posterView
+            }
+            val selected = entries.getOrNull(directoryIndex) as? Entry
+            if (showDetails != null && selected?.isVideo == true) {
+                CastButton("影片详情", Icons.Rounded.Info, Modifier.fillMaxWidth(),
+                    trailing = "长按确认键") { showDetails(selected) }
             }
             if (!queueOnly && series.hasGroups) CastButton(if (filesOnly) "按剧分组" else "全部文件",
                 Icons.AutoMirrored.Rounded.List, Modifier.fillMaxWidth()) { switchGrouping() }
@@ -853,7 +884,7 @@ internal fun LibraryBrowser(
                             }
                             posterBitmap(images, cover)
                         },
-                        onFocus = { focused(it) }, onOpen = open, onToggle = toggle)
+                        onFocus = { focused(it) }, onOpen = open, onToggle = toggle, onDetails = showDetails)
                 } else rows(entries, rememberLazyListState(index), target, index)
             }
         }
