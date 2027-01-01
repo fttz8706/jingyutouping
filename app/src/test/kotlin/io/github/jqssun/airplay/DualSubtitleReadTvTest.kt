@@ -63,7 +63,8 @@ class DualSubtitleReadTvTest {
                                 }
                             }
                             val pair = subtitlePairAt(primary.captions, translation.captions, 1_500, 0, 0)
-                            SubtitleOverlay(pair.primary, pair.secondary, 22, false, false)
+                            SubtitleOverlay(pair.primary, pair.secondary,
+                                SubtitleStyle(background = false), controlsVisible = false)
                         }
                     }
                 }
