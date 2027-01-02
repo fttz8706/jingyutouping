@@ -119,7 +119,7 @@ internal class LibraryStore(
     fun complete(id: String) {
         history.edit { remove(id) }
         watched.edit {
-            if (!watched.contains(id) && watched.all.size >= 100) {
+            if (!watched.contains(id) && watched.all.size >= ProgressBackup.LIMIT) {
                 watched.all.minByOrNull { it.value as? Long ?: 0L }?.let { remove(it.key) }
             }
             putLong(id, System.currentTimeMillis())
@@ -319,7 +319,7 @@ internal class LibraryStore(
         history.edit {
             if (!history.contains(id)) {
                 val entries = history.all
-                if (entries.size >= 100) {
+                if (entries.size >= ProgressBackup.LIMIT) {
                     val oldest = entries.minByOrNull { it.value.toString().substringBefore(':').toLongOrNull() ?: 0L }
                     oldest?.let { remove(it.key) }
                 }
@@ -343,6 +343,37 @@ internal class LibraryStore(
             if (point > 0) matches.add(ResumeRow(entry, id, point, time))
         }
         return matches.sortedByDescending { it.savedAt }
+    }
+
+    // Like record() and complete(), snapshot and confirm on the UI thread.
+    fun progressRecords(): ProgressRecords = buildMap {
+        history.all.forEach { (id, value) ->
+            val record = value as String
+            put(id, ProgressMark(record.substringBefore(':').toLong(), record.substringAfter(':').toLong()))
+        }
+        watched.all.forEach { (id, time) ->
+            check(put(id, ProgressMark(time as Long, 0)) == null)
+        }
+    }
+
+    fun restoreProgress(preview: ProgressPreview, replace: Boolean): Boolean {
+        val merged = preview.merge(replace)
+        if (preview.profile != profile || !ProgressBackup.fits(merged) || progressRecords() != preview.local) return false
+        val points = history.edit()
+        val completed = watched.edit()
+        for ((id, mark) in merged) {
+            if (preview.local[id] == mark) continue
+            if (mark.position == 0L) {
+                points.remove(id)
+                completed.putLong(id, mark.savedAt)
+            } else {
+                completed.remove(id)
+                points.putString(id, "${mark.savedAt}:${mark.position}")
+            }
+        }
+        points.apply()
+        completed.apply()
+        return true
     }
 
     fun forget(id: String) = history.edit { remove(id) }

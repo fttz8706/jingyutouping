@@ -70,15 +70,17 @@ internal fun LibraryContent(
             loginStore?.takeIf { it.profile == profile } ?: LibraryStore(app, profile)
         }
         var storage by remember { mutableStateOf(false) }
-        if (storage) StorageScreen(ip, store) { storage = false }
-        else LibrarySession(ip, browse, store, manage, { storage = true }, leave)
+        var backup by remember { mutableStateOf(false) }
+        if (backup) ProgressBackupScreen(store) { backup = false }
+        else if (storage) StorageScreen(ip, store) { storage = false }
+        else LibrarySession(ip, browse, store, manage, { storage = true }, { backup = true }, leave)
     }
 }
 
 @Composable
 private fun LibrarySession(
     ip: String, browse: suspend (SmbLibrary, Folder) -> Catalog, store: LibraryStore,
-    manageProfiles: () -> Unit, openStorage: () -> Unit, leave: () -> Unit
+    manageProfiles: () -> Unit, openStorage: () -> Unit, openBackup: () -> Unit, leave: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -340,7 +342,8 @@ private fun LibrarySession(
             }
             session == null || folder == null -> key(original, folder, ip) {
                 ShareForm(folder, favorites, ::saveFavorites, ::editAddress, original, store,
-                    allowSaved = { latestIp == ip && context.hasLocalNetwork() }, onProfiles = ::profiles, openStorage = openStorage) { location, login ->
+                    allowSaved = { latestIp == ip && context.hasLocalNetwork() }, onProfiles = ::profiles, openStorage = openStorage,
+                    openBackup = openBackup) { location, login ->
                     go(location)
                     library = login
                 }
@@ -468,7 +471,7 @@ internal fun ShareForm(
     initial: Folder?, favorites: List<Folder>, save: (List<Folder>) -> Unit,
     editAddress: (Folder?) -> Unit, original: Folder? = null,
     store: LibraryStore? = null, allowSaved: () -> Boolean = { false },
-    onProfiles: (() -> Unit)? = null, openStorage: (() -> Unit)? = null,
+    onProfiles: (() -> Unit)? = null, openStorage: (() -> Unit)? = null, openBackup: (() -> Unit)? = null,
     connect: (Folder, SmbLibrary) -> Unit
 ) {
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
@@ -578,6 +581,12 @@ internal fun ShareForm(
                     CastButton("U 盘与移动硬盘", Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
                         password = ""
                         openStorage()
+                    }
+                }
+                if (openBackup != null) {
+                    CastButton("进度备份与恢复", Icons.Rounded.Refresh, Modifier.fillMaxWidth()) {
+                        password = ""
+                        openBackup()
                     }
                 }
             }

@@ -35,6 +35,11 @@ private data class StorageStep(val id: String, val name: String, val index: Int)
 
 @Composable
 internal fun StorageScreen(ip: String, store: LibraryStore, leave: () -> Unit) {
+    var backup by remember { mutableStateOf(false) }
+    if (backup) {
+        ProgressBackupScreen(store) { backup = false }
+        return
+    }
     val resolver = LocalContext.current.contentResolver
     var tree by remember { mutableStateOf<Uri?>(null) }
     var path by remember { mutableStateOf(emptyList<StorageStep>()) }
@@ -137,6 +142,7 @@ internal fun StorageScreen(ip: String, store: LibraryStore, leave: () -> Unit) {
                         message = "系统拒绝了目录选择，请检查文件管理器权限。"
                     }
                 }
+                CastButton("进度备份与恢复", Icons.Rounded.Refresh, Modifier.fillMaxWidth()) { backup = true }
                 CastButton("返回", Icons.Rounded.Close, Modifier.fillMaxWidth(), onClick = leave)
             } else if (listing == null) {
                 Note("正在读取目录，按返回键取消。")
