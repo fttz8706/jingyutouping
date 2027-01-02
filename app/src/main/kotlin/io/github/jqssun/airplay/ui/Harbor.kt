@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -258,7 +259,13 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
         return@TelevisionFrame
     }
     if (page == Page.LIBRARY) {
-        LibraryScreen(link.ip) { back() }
+        if (grant) {
+            val app = LocalContext.current.applicationContext
+            WatchProfileHost(::back) { profile, _ ->
+                val store = remember(profile) { io.github.jqssun.airplay.library.LibraryStore(app, profile) }
+                StorageScreen("", store, ::back)
+            }
+        } else LibraryScreen(link.ip) { back() }
         return@TelevisionFrame
     }
     if (page == Page.CHECK) {
@@ -351,7 +358,7 @@ fun Harbor(vm: MainViewModel, onLocalNetwork: () -> Unit): Unit = TelevisionFram
             }
             CastButton("画质 · ${preset?.label ?: custom?.label ?: "自定义"}", Icons.Rounded.Tune, target(Page.QUALITY, 1.28f), home = true) { open(Page.QUALITY) }
             CastButton("家庭媒体库", Icons.Rounded.Movie, target(Page.LIBRARY, 1.14f), home = true) {
-                if (grant) onLocalNetwork() else open(Page.LIBRARY)
+                open(Page.LIBRARY)
             }
             CastButton("扫码发视频", Icons.Rounded.PlayArrow, target(Page.CLIP, 1.14f), home = true) {
                 if (grant) onLocalNetwork() else open(Page.CLIP)

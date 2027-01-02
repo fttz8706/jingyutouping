@@ -69,14 +69,16 @@ internal fun LibraryContent(
         val store = remember(profile, loginStore) {
             loginStore?.takeIf { it.profile == profile } ?: LibraryStore(app, profile)
         }
-        LibrarySession(ip, browse, store, manage, leave)
+        var storage by remember { mutableStateOf(false) }
+        if (storage) StorageScreen(ip, store) { storage = false }
+        else LibrarySession(ip, browse, store, manage, { storage = true }, leave)
     }
 }
 
 @Composable
 private fun LibrarySession(
     ip: String, browse: suspend (SmbLibrary, Folder) -> Catalog, store: LibraryStore,
-    manageProfiles: () -> Unit, leave: () -> Unit
+    manageProfiles: () -> Unit, openStorage: () -> Unit, leave: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -319,7 +321,8 @@ private fun LibrarySession(
             selection = active.current?.name ?: playing.name
         }
         key(playing) {
-            LibraryMovie(session, folder, playing, store, next, catalog.sidecars(playing), remote,
+            val files = remember(session, folder, catalog) { session.movieFiles(folder, playing) }
+            LibraryMovie(files, playing, store, next, catalog.sidecars(playing), remote,
                 queue, active, autoplay, speed, { speed = it }, ip, select = { target ->
                     if (target != playing && target in queue.entries) change(target, fromRemote = true)
                 }, onRefresh = { go(folder, playing.name) }, onLogin = ::disconnect) { advance ->
@@ -337,7 +340,7 @@ private fun LibrarySession(
             }
             session == null || folder == null -> key(original, folder, ip) {
                 ShareForm(folder, favorites, ::saveFavorites, ::editAddress, original, store,
-                    allowSaved = { latestIp == ip && context.hasLocalNetwork() }, onProfiles = ::profiles) { location, login ->
+                    allowSaved = { latestIp == ip && context.hasLocalNetwork() }, onProfiles = ::profiles, openStorage = openStorage) { location, login ->
                     go(location)
                     library = login
                 }
@@ -465,7 +468,7 @@ internal fun ShareForm(
     initial: Folder?, favorites: List<Folder>, save: (List<Folder>) -> Unit,
     editAddress: (Folder?) -> Unit, original: Folder? = null,
     store: LibraryStore? = null, allowSaved: () -> Boolean = { false },
-    onProfiles: (() -> Unit)? = null,
+    onProfiles: (() -> Unit)? = null, openStorage: (() -> Unit)? = null,
     connect: (Folder, SmbLibrary) -> Unit
 ) {
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
@@ -570,6 +573,12 @@ internal fun ShareForm(
                     Modifier.focusRequester(savedFocus)) {
                     password = ""
                     picker = true
+                }
+                if (openStorage != null) {
+                    CastButton("U 盘与移动硬盘", Icons.Rounded.Movie, Modifier.fillMaxWidth()) {
+                        password = ""
+                        openStorage()
+                    }
                 }
             }
         }

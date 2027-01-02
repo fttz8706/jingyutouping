@@ -111,6 +111,13 @@ class LibraryMediaTest {
         }
     }
 
+    @Test fun media3FindsTracksAndSeeksOverTheSelectedStorageTree() {
+        val listing = StorageFixture.install().list()
+        val movie = listing.catalog.items.single { it.isVideo }
+        val stream = MovieSource(movie.size, openReader = listing.files(movie).reader)
+        checkSample(stream, DataSpec(Uri.parse("jingyu://library/video.mp4")), audio = 1, subtitles = 0)
+    }
+
     @Test fun offlineCheckUsesReadableSeekableSamplesAndTheExpectedTracks() {
         val sources = DefaultDataSource.Factory(RuntimeEnvironment.getApplication())
         fun sample(name: String) = DataSpec.Builder().setUri("asset:///demo/JingyuCast-$name").build()

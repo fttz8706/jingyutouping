@@ -47,7 +47,7 @@ import java.util.UUID
 @OptIn(UnstableApi::class)
 @Composable
 internal fun LibraryMovie(
-    library: SmbLibrary, folder: Folder, item: Entry, store: LibraryStore, next: Entry?,
+    files: MovieFiles, item: Entry, store: LibraryStore, next: Entry?,
     sidecars: List<CaptionFile>, remote: RemoteLink, queue: MovieQueue, playback: MoviePlayback,
     autoplay: Boolean, speed: Float, updateSpeed: (Float) -> Unit, localIp: String, select: (Entry) -> Unit,
     onRefresh: () -> Unit, onLogin: () -> Unit, finish: (advance: Boolean) -> Unit
@@ -56,10 +56,10 @@ internal fun LibraryMovie(
     val sleep = playback.sleep
     val viewing = remember { ViewingControls(speed, autoplay, updateSpeed) }
     val timeline = remember { EpisodeTimeline() }
-    var skip by remember { mutableStateOf(store.skipSettings(folder, library.account)) }
+    var skip by remember { mutableStateOf(store.skipSettings(files.directoryKey)) }
     var skipDisabled by remember { mutableStateOf(false) }
     val checks = LocalCheckHistory.current
-    val id = remember { item.identity(folder, library.account) }
+    val id = files.movieKey
     val point = remember { store.point(id) }
     var start by remember { mutableStateOf(if (point == 0L || playback.fromRemote) point else null) }
     val choices = remember(queue, item) { queue.choices(item) }
@@ -102,7 +102,7 @@ internal fun LibraryMovie(
                     } else if (remedy == LibraryAction.LOGIN) {
                         CastButton("重新登录", Icons.Rounded.Tune, Modifier.focusRequester(focus), onClick = onLogin)
                     } else if (remedy == LibraryAction.REFRESH) {
-                        CastButton("刷新目录", Icons.Rounded.Refresh, Modifier.focusRequester(focus), onClick = onRefresh)
+                        CastButton(if (files.local) "重新选择目录" else "刷新目录", Icons.Rounded.Refresh, Modifier.focusRequester(focus), onClick = onRefresh)
                     } else {
                         val retryAt = if (position != null && position > 0) "从 ${clockTime(position)} 重试" else "重新播放"
                         CastButton(retryAt, Icons.Rounded.Refresh, Modifier.focusRequester(focus)) {
@@ -128,7 +128,7 @@ internal fun LibraryMovie(
     val mode = subtitle.mode
     val fileIndex = subtitle.fileIndex
     val sidecar = sidecars.getOrNull(fileIndex)
-    val primaryRead = rememberSubtitleRead(sidecar) { library.subtitles(folder, it) }
+    val primaryRead = rememberSubtitleRead(sidecar) { files.subtitles(it) }
     val captions = primaryRead.captions
     var style by remember(store) { mutableStateOf(store.subtitleStyle) }
     fun saveStyle(value: SubtitleStyle) {
@@ -186,7 +186,7 @@ internal fun LibraryMovie(
     val embeddedActive = mode == CaptionMode.EMBEDDED ||
         (mode == CaptionMode.AUTO && !useFile && embeddedLabel != null)
     val secondaryRead = rememberSubtitleRead(secondary.file?.takeUnless { embeddedActive }) {
-        library.subtitles(folder, it)
+        files.subtitles(it)
     }
     val secondaryLabel = fileName(secondary.index)
     val secondaryName = when {
@@ -260,7 +260,7 @@ internal fun LibraryMovie(
     val countdownIp = remember(counting) { localIp }
     LaunchedEffect(counting, localIp, next) {
         if (!counting) return@LaunchedEffect
-        if (localIp != countdownIp || !Folder.isPrivateIp(localIp) || next == null) {
+        if (next == null || (!files.local && (localIp != countdownIp || !Folder.isPrivateIp(localIp)))) {
             done(false)
             return@LaunchedEffect
         }
@@ -384,17 +384,22 @@ internal fun LibraryMovie(
                     if (ready) start = p.tvPositionMs()
                     resumePlaying = p.playWhenReady
                 }
-                val network = generateSequence<Throwable>(error) { it.cause }.take(8)
+                val readError = generateSequence<Throwable>(error) { it.cause }.take(8)
                     .filterIsInstance<LibraryFailure>().firstOrNull()
-                remedy = network?.action ?: LibraryAction.RETRY
+                if (files.local && readError != null) {
+                    remedy = LibraryAction.REFRESH
+                    failure = readError.hint
+                    return
+                }
+                remedy = readError?.action ?: LibraryAction.RETRY
                 val problem = when {
-                    network == null -> LocalProblem.playback(error)
+                    readError == null -> LocalProblem.playback(error)
                     remedy == LibraryAction.LOGIN -> LocalProblem.SMB_LOGIN
                     else -> LocalProblem.SMB_READ
                 }
                 if (problem == LocalProblem.AUDIO)
                     alternative = alternativeAudio(tracks)
-                failure = network?.hint ?: problem.hint
+                failure = readError?.hint ?: problem.hint
                 checks?.record(io.github.jqssun.airplay.service.Source.LIBRARY, problem)
             }
         }
@@ -402,7 +407,7 @@ internal fun LibraryMovie(
         val policy = object : DefaultLoadErrorHandlingPolicy(0) {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
         }
-        val factory = DataSource.Factory { MovieSource(item.size, recovery) { library.reader(folder, item) } }
+        val factory = DataSource.Factory { MovieSource(item.size, recovery, files.reader) }
         var instance: ExoPlayer? = null
         try {
             val media = MediaItem.fromUri("jingyu://library/video.${item.extension}")
@@ -596,7 +601,7 @@ internal fun LibraryMovie(
                     MovieBookmarkOption(id, { menuPlayer()?.bookmarkPosition() }, store.profile, ::jumpToPosition)
                     MovieTimeOption(current, duration, viewing.range, ::jumpToPosition)
                     ViewingOptions(viewing, sleep, skip, skipDisabled, { settings ->
-                        store.setSkipSettings(folder, library.account, settings)
+                        store.setSkipSettings(files.directoryKey, settings)
                         skip = settings
                         skipDisabled = false
                     }, { skipDisabled = true }, audioPreference, textPreference, ::extra, ::prefer)

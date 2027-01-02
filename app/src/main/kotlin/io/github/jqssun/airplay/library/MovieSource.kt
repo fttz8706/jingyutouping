@@ -43,7 +43,7 @@ internal class MovieSource(
 
     override fun getUri(): Uri? = location
 
-    // Never expose partial data from a failed read. Reopen via SmbLibrary to check
+    // Never expose partial data from a failed read. Reopen via the source to check
     // the file size, modification time and permissions again, then retry the same offset.
     private inline fun <T> withReader(block: (MediaReader) -> T): T {
         while (true) {

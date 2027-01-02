@@ -72,8 +72,10 @@ internal class LibraryStore(
         }
     }
 
-    fun skipSettings(folder: Folder, account: String): SkipSettings {
-        val saved = skips.all[folderIdentity(folder, account)] as? String ?: return SkipSettings()
+    fun skipSettings(folder: Folder, account: String) = skipSettings(folderIdentity(folder, account))
+
+    fun skipSettings(key: String): SkipSettings {
+        val saved = skips.all[key] as? String ?: return SkipSettings()
         val fields = saved.split(':', limit = 4)
         if (fields.size != 3 || fields[0].toLongOrNull() == null) return SkipSettings()
         fun seconds(text: String) = text.toIntOrNull()?.takeIf { it in 0..SkipSettings.MAX_SECONDS }
@@ -82,8 +84,10 @@ internal class LibraryStore(
         return SkipSettings(intro, credits)
     }
 
-    fun setSkipSettings(folder: Folder, account: String, value: SkipSettings) {
-        val key = folderIdentity(folder, account)
+    fun setSkipSettings(folder: Folder, account: String, value: SkipSettings) =
+        setSkipSettings(folderIdentity(folder, account), value)
+
+    fun setSkipSettings(key: String, value: SkipSettings) {
         skips.edit {
             if (!value.enabled) {
                 remove(key)
