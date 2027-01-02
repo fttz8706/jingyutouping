@@ -6,7 +6,7 @@
 
 ## 接手顺序
 
-**当前分支为 `feature/2.5-subtitles-storage`**，从 2.4 的 `42d2185` 切出。N25 [外挂 ASS、SSA、WebVTT](README.md#25-外挂字幕)、N26 [双语字幕](README.md#25-双语字幕)和 N27 [字幕样式](README.md#25-字幕样式)待真机验证。N28 已完成[两种媒体源的只读预研](docs/media-source-study.md)。下一项为[字幕与存储](#字幕与存储)的 N29 U 盘与移动硬盘播放。
+**当前分支为 `feature/2.5-subtitles-storage`**，从 2.4 的 `42d2185` 切出。N25 [外挂 ASS、SSA、WebVTT](README.md#25-外挂字幕)、N26 [双语字幕](README.md#25-双语字幕)和 N27 [字幕样式](README.md#25-字幕样式)待真机验证。N28 已完成[两种媒体源的只读预研](docs/media-source-study.md)。N29 [U 盘与移动硬盘播放](README.md#25-u-盘与移动硬盘播放)待真机验证。下一项为[字幕与存储](#字幕与存储)的 N30 进度备份与恢复。
 
 **2.4 原开发分支为 `feature/2.4-home-cinema`**，从 2.3 的 `201884b` 切出。N19 [影视海报墙](README.md#24-影视海报墙)、N20 [电视剧自动分组](README.md#24-电视剧自动分组)、N21 [新增影片](README.md#24-新增影片)、N22 [影片详情](README.md#24-影片详情)、N23 [排序与筛选](README.md#24-排序与筛选)和 N24 [多用户观看档案](README.md#24-多用户观看档案)待真机验证。
 
@@ -21,10 +21,10 @@
 | 2.1 约定范围 | 上轮 15 项中明确排除 3 项，保留的 **12/12 已有首版**，另完成 1 项临时后台接收 | 已实现范围见 H 清单。DLNA 仍是试用功能 |
 | 自动化验证 | Android **181/181**，双浏览器 **10/10**，镜像模拟与 DLNA 回环通过 | 结果对应 2.1 的构建，后续提交按影响范围重测 |
 | 真机验收 | **0/9 组有完整实测记录** | V01–V09 缺 Redmi、iPhone、Mac 与真实家庭网络的验证，未测不计失败 |
-| 后续增量 | **0/38 已完成**，4 项待开发、2 项待扩展、4 项待预研、1 项已预研、27 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。N11 等待真实外录，尚未实现自动校准。N12 完成离线对照，待核对发送端协商与实际弱网表现。N13 投屏性能趋势图、N14 网络质量持续监测、N15 自动返回桌面、N16 常亮与画面保护、N17 镜像预设、N18 临时后台接收时长、N19 影视海报墙、N20 电视剧自动分组、N21 新增影片专区、N22 影片详情页、N23 排序与筛选、N24 多用户观看档案、N25 外挂字幕、N26 双语字幕和 N27 字幕样式自定义待真机。见[交接日志](#交接日志) |
+| 后续增量 | **0/38 已完成**，3 项待开发、2 项待扩展、4 项待预研、1 项已预研、28 项待真机 | N01 记住 Mac 登录、N02 跨目录继续观看、N03 Mac 地址变更、N04 视频定时、N05 跳过片头片尾、N06 电视搜索、N07 永久播放列表、N08 影片书签、N09 精确时间跳转已有首版。N10 已有网络唤醒试用入口，仍需验证实际唤醒效果。N11 等待真实外录，尚未实现自动校准。N12 完成离线对照，待核对发送端协商与实际弱网表现。N13 投屏性能趋势图、N14 网络质量持续监测、N15 自动返回桌面、N16 常亮与画面保护、N17 镜像预设、N18 临时后台接收时长、N19 影视海报墙、N20 电视剧自动分组、N21 新增影片专区、N22 影片详情页、N23 排序与筛选、N24 多用户观看档案、N25 外挂字幕、N26 双语字幕、N27 字幕样式自定义和 N29 外接存储播放待真机。见[交接日志](#交接日志) |
 | 发布 | [2.2 预览 2](docs/daily-use-verification.md) 的 APK 和源码包已在本地校验 | 未合并到 `main`，未发布 GitHub Release，实际覆盖升级待真机验证 |
 
-1. 先看 [2.5 字幕样式](README.md#25-字幕样式)、[2.5 双语字幕](README.md#25-双语字幕)、[2.5 外挂字幕](README.md#25-外挂字幕)、[2.4 海报墙](README.md#24-影视海报墙)、[2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
+1. 先看 [2.5 外接存储](README.md#25-u-盘与移动硬盘播放)、[2.5 字幕样式](README.md#25-字幕样式)、[2.5 双语字幕](README.md#25-双语字幕)、[2.5 外挂字幕](README.md#25-外挂字幕)、[2.4 海报墙](README.md#24-影视海报墙)、[2.2 变更](README.md#22-开发中)、[2.1 使用说明](README.md#21-家庭播放)、[四页指南](docs/JingyuCast-Home.pdf) 和 [验证记录](docs/home-experience-verification.md)。日常场景为 iPhone、Mac Pro、Mac mini 在家庭局域网向 Redmi 电视投送。手机侧沿用系统投屏和浏览器。
 2. 核对工作树和远端，再决定开发起点。以下命令只检查分支和更新远端引用，不切换分支。
 
 ```sh
@@ -40,7 +40,7 @@ git rev-list --left-right --count HEAD...origin/feature/2.5-subtitles-storage
 ```
 
 3. 开始 2.2 时，`main` 为 `ad342e7`，远端 2.1 为 `de203cb`，本地 2.1 多一条交接提交 `b54e4c3`。五个祖先检查均应返回 0。最后一行分别统计本地和远端独有的提交。若远端有后续提交，先比较差异，保留本地工作。
-4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。2.3 补验 N11 外录对照和 N12 发送端协商。N13 在电视上核对曲线、长时负载与遥控器返回路径。N14 核对切网、失联和直投恢复。N15 验证电视桌面跳转、倒数取消和临时接收。N16 核对暂停暗屏、遥控唤醒、遮挡与退出后的系统休眠。N17 实测画质协商、音画校准和兼容试用后恢复。N18 用遥控器核对四档时长、首次离开计时、到期不打断投屏和工具授权撤销。2.4 补验 N19 本地封面、快速滚动、返回焦点和断线。N20 核对多季、重名剧、版本选择、特别篇与返回焦点。N21 验证冷启动基线、增删改名、断网与切换账号。N22 验证遥控器长按、轨道信息、超大文件和取消读取。N23 核对大目录的筛选速度、焦点恢复与队列连播。N24 用同一个 Mac 账户切换档案，核对旧记录、登录、断开和删除。N25 按[试播步骤](README.md#25-外挂字幕)核对多格式字幕、时间轴和切轨。N26 验证双轨校时、快进回退、倍速、长句和缺轨换集。N27 检查样式预览、保存与放弃、档案隔离、双语长句和内嵌字幕定位。N28 仅有本机协议验证，真实服务器及电视验证范围见[报告](docs/media-source-study.md)。暂无设备时从 N29 接手，先核对电视系统的目录授权入口、随机读取和拔盘后的处理。
+4. 按用户指定的编号接手。有设备先跑 V01、V02、V08，并补验 N04 定时、N05 跳过片尾与连播的交互、N06 输入法和焦点、N07 重登后的片单顺序和失效项，以及 N08 和 N09 跳转后暂停、字幕与 A–B 循环的表现。N10 按[真机对照表](docs/mac-wake-verification.md)分别验证 Mac mini 和 Mac Pro。N03 在 Redmi 测试 Mac 换 IP、同名异机和取消更新。N02 用同名影片核对跨目录续播、撤权和切换账号。N01 在 Redmi 上核对重启后使用、密码失效、忘记和同名异机。2.2 的 10 项已有首版，已打包 2.2 预览 2，按[试用清单](docs/daily-use-verification.md)做真机验收。2.3 补验 N11 外录对照和 N12 发送端协商。N13 在电视上核对曲线、长时负载与遥控器返回路径。N14 核对切网、失联和直投恢复。N15 验证电视桌面跳转、倒数取消和临时接收。N16 核对暂停暗屏、遥控唤醒、遮挡与退出后的系统休眠。N17 实测画质协商、音画校准和兼容试用后恢复。N18 用遥控器核对四档时长、首次离开计时、到期不打断投屏和工具授权撤销。2.4 补验 N19 本地封面、快速滚动、返回焦点和断线。N20 核对多季、重名剧、版本选择、特别篇与返回焦点。N21 验证冷启动基线、增删改名、断网与切换账号。N22 验证遥控器长按、轨道信息、超大文件和取消读取。N23 核对大目录的筛选速度、焦点恢复与队列连播。N24 用同一个 Mac 账户切换档案，核对旧记录、登录、断开和删除。N25 按[试播步骤](README.md#25-外挂字幕)核对多格式字幕、时间轴和切轨。N26 验证双轨校时、快进回退、倍速、长句和缺轨换集。N27 检查样式预览、保存与放弃、档案隔离、双语长句和内嵌字幕定位。N28 仅有本机协议验证，真实服务器及电视验证范围见[报告](docs/media-source-study.md)。N29 检查电视文件选择器、拒绝授权、断开重挂和同名卷。暂无设备时从 N30 接手，先核对按档案保存的进度字段、导出范围和导入冲突处理。
 5. 交接时更新本文件的数字、单项和证据。开发、真机验收、推送分支和正式发版分别记录。2.2 预览 2 已在本地打包，尚未对外发版。下文 2.1 的安装包、测试统计和校验值仅对应当时的构建。
 
 原工作区另有未跟踪的 `docs/product-research-2.0.md` 和 `docs/JingyuCast-Roadmap.pdf`。这两份早期调研包含后来明确排除的候选项。本文件已收录接手所需的范围和状态，新克隆无需依赖这两份文件。
@@ -132,10 +132,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | 2.2 | [日常使用](#日常使用) N01–N10 | 0 | 0 | 0 | 0 | 10 | 0/10 |
 | 2.3 | [投屏与电视体验](#投屏与电视体验) N11–N18 | 0 | 0 | 0 | 0 | 8 | 0/8 |
 | 2.4 | [家庭影视中心](#家庭影视中心) N19–N24 | 0 | 0 | 0 | 0 | 6 | 0/6 |
-| 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 2 | 0 | 0 | 1 | 3 | 0/6 |
+| 2.5 | [字幕与存储](#字幕与存储) N25–N30 | 1 | 0 | 0 | 1 | 4 | 0/6 |
 | 2.6 | [网络视频与手机遥控](#网络视频与手机遥控) N31–N36 | 2 | 2 | 2 | 0 | 0 | 0/6 |
 | 2.7 | [DLNA 兼容与共存](#dlna-兼容与共存) N37–N38 | 0 | 0 | 2 | 0 | 0 | 0/2 |
-| 合计 | 6 个候选版本 | 4 | 2 | 4 | 1 | 27 | **0/38** |
+| 合计 | 6 个候选版本 | 3 | 2 | 4 | 1 | 28 | **0/38** |
 
 - **待开发**表示还没有该项用户操作。**待扩展**表示已经有可复用的部分实现。**待预研**表示要先确认设备、协议或资源是否允许，再决定实现范围。**已预研**表示已有验证结果，产品接入仍待评估。
 - **P1** 优先解决高频操作和恢复问题。**P2** 改善易用性。**P3** 按设备、素材和使用频率评估。P1 不表示已获准修改产品默认行为。
@@ -281,8 +281,10 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 - [ ] **N28 WebDAV 与 NFS 媒体源** · `已预研` · P3\
   2027-01-02 · Codex · `feature/2.5-subtitles-storage` · `01c03c9`。两条本机只读路径均通过目录、权限、随机读、断线恢复和文件替换验证。见[分协议结果](docs/media-source-study.md)。
   - 优先用真实 HTTPS WebDAV 验证 Android 播放。NFSv3 暂缓接入，先核对客户端依赖、端口发现和服务器导出策略。保留 SMB 原行为，未来按来源和档案隔离数据。
-- [ ] **N29 U 盘与移动硬盘播放** · `待开发` · P2\
-  从电视系统允许用户选择的存储入口读取目录，支持字幕和跳转。验证无文件选择器、拒绝授权、拔盘、重挂与同名卷，丢失访问权时停止读取并给出重新选择入口。
+- [ ] **N29 U 盘与移动硬盘播放** · `待真机` · P2\
+  [本地目录入口](README.md#25-u-盘与移动硬盘播放)按系统选择范围读取子目录，支持外挂字幕、定位、进度与书签。通过文档 ID 和元数据隔离同名卷，失联后重新选择目录。
+  - 2027-01-02 · Codex · `feature/2.5-subtitles-storage` · 已推送 `22274cf`。见[代码与用例](#代码入口)和[交接日志](#交接日志)。
+  - 用 Redmi 验证缺少系统目录选择器、取消与拒绝、授权目录边界、播放与暂停时拔盘、重挂、两个同名卷与大文件定位。另核对无网络、内嵌字幕、双轨字幕、遥控器焦点及切换档案。
 - [ ] **N30 进度备份与恢复** · `待开发` · P3\
   设计版本化、由用户主动导入导出的记录，列明包含的数据。文件需重新匹配，支持冲突预览、取消、损坏文件和重复导入。排除登录凭据、媒体链接、配对信息与日志。
 
@@ -339,6 +341,7 @@ N01–N38 与上轮 38 条建议一一对应。**按新增目标计数**，已�
 | N26 双语字幕 | [双轨读取和校时](app/src/main/kotlin/io/github/jqssun/airplay/ui/DualSubtitles.kt)、[选择](app/src/main/kotlin/io/github/jqssun/airplay/ui/SubtitleSelection.kt)、[会话](app/src/main/kotlin/io/github/jqssun/airplay/ui/MovieSleepTimer.kt)、[副轨控件](app/src/main/kotlin/io/github/jqssun/airplay/ui/SecondarySubtitleOption.kt)、[布局](app/src/main/kotlin/io/github/jqssun/airplay/ui/SubtitleOverlay.kt)、[播放器](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryMovie.kt) | [选轨与切集](app/src/test/kotlin/io/github/jqssun/airplay/DualSubtitleTest.kt)、[异步切换](app/src/test/kotlin/io/github/jqssun/airplay/DualSubtitleReadTvTest.kt)、[电视遥控](app/src/test/kotlin/io/github/jqssun/airplay/SecondarySubtitleTvTest.kt)、[双轨布局](app/src/test/kotlin/io/github/jqssun/airplay/SubtitleOverlayTvTest.kt)、[共享与样例](app/src/test/kotlin/io/github/jqssun/airplay/DualSubtitleLoopbackTest.kt) |
 | N27 字幕样式 | [选项](app/src/main/kotlin/io/github/jqssun/airplay/library/SubtitleStyle.kt)、[档案偏好](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[预览与遥控操作](app/src/main/kotlin/io/github/jqssun/airplay/ui/SubtitleStyleOption.kt)、[样式转换](app/src/main/kotlin/io/github/jqssun/airplay/ui/SubtitleRendering.kt)、[外挂布局](app/src/main/kotlin/io/github/jqssun/airplay/ui/SubtitleOverlay.kt)、[内嵌字幕](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryMovie.kt) | [偏好和旧版兼容](app/src/test/kotlin/io/github/jqssun/airplay/SubtitleStyleStoreTest.kt)、[颜色与位置](app/src/test/kotlin/io/github/jqssun/airplay/SubtitleRenderingTest.kt)、[保存与取消](app/src/test/kotlin/io/github/jqssun/airplay/SubtitleStyleOptionTvTest.kt)、[小屏与预览](app/src/test/kotlin/io/github/jqssun/airplay/SubtitleOverlayTvTest.kt) |
 | N28 媒体源预研 | [Java 客户端](tests/media-sources/MediaProbe.java)、[回环服务](tests/media-sources/fixture.py) | [运行脚本](tests/media-sources/run.sh)、[结果与限制](docs/media-source-study.md) |
+| N29 U 盘与移动硬盘 | [选择与浏览](app/src/main/kotlin/io/github/jqssun/airplay/ui/StorageScreen.kt)、[目录与读取](app/src/main/kotlin/io/github/jqssun/airplay/library/StorageDirectory.kt)、[播放](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryMovie.kt) | [模拟卷与授权](app/src/test/kotlin/io/github/jqssun/airplay/StorageDirectoryTest.kt)、[电视交互](app/src/test/kotlin/io/github/jqssun/airplay/StorageScreenTvTest.kt)、[Media3 定位](app/src/test/kotlin/io/github/jqssun/airplay/LibraryTest.kt) |
 | 报告和网络诊断 | [CastDiagnostics.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/CastDiagnostics.kt)、[LocalChecks.kt](app/src/main/kotlin/io/github/jqssun/airplay/service/LocalChecks.kt)、[LinkProbe.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/LinkProbe.kt)、[OneTimeReport.kt](app/src/main/kotlin/io/github/jqssun/airplay/discovery/OneTimeReport.kt)、[diagnostics.html](app/src/main/assets/diagnostics.html)、[report.html](app/src/main/assets/report.html) | [CastDiagnosticsTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/CastDiagnosticsTest.kt)、[diagnostics.sh](tests/diagnostics.sh)、[tools.sh](tests/tools.sh) |
 | 记住 Mac 登录 | [LoginOptions.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LoginOptions.kt)、[LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[LoginVault.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LoginVault.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt)、[SmbLibrary.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/SmbLibrary.kt) | [LoginVaultTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/LoginVaultTest.kt)、[SavedLoginStoreTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginStoreTest.kt)、[SavedLoginSmbTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginSmbTest.kt)、[SavedLoginTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/SavedLoginTvTest.kt) |
 | 跨目录继续观看 | [LibraryShelves.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryShelves.kt)、[LibraryScreen.kt](app/src/main/kotlin/io/github/jqssun/airplay/ui/LibraryScreen.kt)、[FavoriteHistory.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/FavoriteHistory.kt)、[LibraryStore.kt](app/src/main/kotlin/io/github/jqssun/airplay/library/LibraryStore.kt) | [FavoriteHistoryTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryTest.kt)、[FavoriteHistoryLoopbackTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryLoopbackTest.kt)、[FavoriteHistoryTvTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/FavoriteHistoryTvTest.kt)、[TvSmokeTest.kt](app/src/test/kotlin/io/github/jqssun/airplay/TvSmokeTest.kt) |
@@ -455,6 +458,16 @@ python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest \
   --tests '*MovieSearch*Test' --tests '*MoviePlaylistTvTest' --tests '*PlaylistStoreTest' \
   --tests '*FavoriteHistory*Test' --tests '*SavedLogin*Test' --tests '*FavoriteAddressFlowTvTest' \
   --tests '*TvImageTest' --tests '*TvSmokeTest'
+```
+
+N29 使用同一临时 SMB 环境和模拟 Android 文档提供方，运行以下本地存储与播放回归。
+
+```bash
+python3 tests/with-smb.py ./gradlew :app:testDebugUnitTest \
+ --tests '*Storage*Test' --tests '*LibraryTest' --tests '*LibraryMediaTest' --tests '*LibraryLoopbackTest' \
+ --tests '*MovieSourceRecoveryTest' --tests '*MovieRecoveryTest' --tests '*Subtitle*Test' \
+ --tests '*FavoriteAddressFlowTvTest' --tests '*FavoriteHistoryTvTest' --tests '*SavedLoginTvTest' \
+ --tests '*WatchProfileFlowTvTest' --tests '*NewMovieFlowTvTest' --tests '*TvSmokeTest' --tests '*HomeTvTest' --tests '*MovieSleepTest'
 ```
 
 完整回归先准备临时只读 SMB 共享和 DLNA 测试依赖。`tests/with-smb.py` 在本机回环随机端口启用样片共享，退出时清理。直接跑普通单元测试可能跳过依赖共享的用例，检查 XML 的 `skipped` 字段。
@@ -588,6 +601,7 @@ unzip -p dist/JingyuCast-2.1.0-alpha1.apk META-INF/version-control-info.textprot
 | 2027-01-01 | 2.5 · N26 · Codex | [`6051fbf`](https://github.com/fttz8706/jingyutouping/commit/6051fbf9eb5845c978796d79abe973543938fd1c) 和[测试修正 `e67f05a`](https://github.com/fttz8706/jingyutouping/commit/e67f05a5233f124a38ad00db4d08f7df7c47f891) 已推送。两份外挂字幕按同一播放位置分别校时、切换和关闭。副轨在连播时按语言与格式重选。分组回归 367/368 通过，海报快速滚动单独复跑通过 | 待 Redmi 与 Mac 验证长句、校时、缺轨、切集和倍速。下一项为 N27 字幕样式自定义 |
 | 2027-01-01 | 2.5 · N27 · Codex | [`e8b17d6`](https://github.com/fttz8706/jingyutouping/commit/e8b17d60f6f89f77ae2511fef2dac78504fd1899) 和[测试修正 `67dbbfb`](https://github.com/fttz8706/jingyutouping/commit/67dbbfb3cec5e0aaa5425f561f6084239e77627a) 已推送。新增双轨字幕样式预览、保存、取消和恢复默认，沿用当前观看档案偏好。384 项定向回归通过 | 待 Redmi 与 Mac 验证字幕位置、描边、双轨长句和档案切换。下一项为 N28 WebDAV 与 NFS 只读预研 |
 | 2027-01-02 | 2.5 · N28 · Codex | [`01c03c9`](https://github.com/fttz8706/jingyutouping/commit/01c03c9dd02f3f4dee1c534bbeb5e3f0eff1c5b2) 用 JDK 17 和 Python 3.12 运行 `bash tests/media-sources/run.sh`，缓存及全新目录两次均通过。未更改电视端或打包 APK | WebDAV 待真实服务器测试，NFS 暂缓接入。下一项 N29 U 盘与移动硬盘播放 |
+| 2027-01-02 | 2.5 · N29 · Codex | [`22274cf`](https://github.com/fttz8706/jingyutouping/commit/22274cfba3eea7cb68ea885cc722aa1b4a41cba0) 已推送。系统目录授权、子目录、定位、字幕与断开重选。166 项定向回归通过 | 待 Redmi 验证系统选择器、拔盘和重挂。下一项 N30 进度备份与恢复 |
 
 N04 使用 JDK 17 和 Kotlin 2.2.10，基于已有 Debug 依赖和编译产物重新编译变更文件，通过 `tests/with-smb.py` 启动临时共享，用 JUnit 4 和 Robolectric 运行[定向回归](#执行顺序)中的 11 个测试类（不含后加的 EpisodeTimelineTest）。本地输出为 `build/n04/verified-tests.log`。
 
@@ -640,6 +654,8 @@ N25 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享执行上述定向回
 N26 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享执行上述定向回归。首轮 SMB 切轨测试在协程挂起后丢失目录引用，主动触发垃圾回收可复现。测试现与电视端一样保留目录到读取结束，未修改授权检查。第二轮在观看档案用例上长时间等待，停止该进程后分两组重新执行。核对 63 份 XML，367/368 通过，无跳过。海报快速滚动用例等待超时，保留 30 秒上限，使用同一批编译产物通过 JUnit 单独重跑 `PosterImagesTest`，两轮各 5 项均通过。包含 N25 的 313 项，补跑 38 项电视交互、定时和跳转用例。新增 17 项覆盖两轨并发读取、单轨异常、切换取消、校时、重叠、同文去重、换集和倍速下的时间计算。Robolectric 验证遥控器焦点、校时上下限、长句和控制条避让。未打新 APK，Redmi 与 Mac 联机播放仍待真机验证。
 
 N27 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享按上述两组执行定向回归。核对 66 份 XML，384 项通过，无失败或跳过。包含 N26 的全部 368 项，海报快速滚动与观看档案用例均通过。新增 16 项覆盖旧偏好兼容、损坏值回退、档案隔离与删除、预览、遥控器焦点、保存与取消、样式转换和控制条避让。Robolectric 验证了 640×360 双轨长句和 480×270 预览框。未打新 APK，真实内嵌字幕和电视显示效果待联机验收。
+
+N29 使用 JDK 17、Gradle 9.8.1 和本机临时 SMB 共享。核对 26 份 XML，166 项通过，无失败或跳过。其中 10 项新增用例覆盖系统选择器缺失、拒绝、取消、子目录返回焦点、模拟卷断开与重挂、同名卷隔离、权限及版本变化、目录上限、双语字幕和随机读取。Media3 从模拟提供方打开仓库 MP4 样片并定位至第 12 秒。独立运行 Robolectric 需向测试 JVM 传入 `--add-opens=java.base/java.io=ALL-UNNAMED`，Gradle 已提供。未打新 APK，真实设备拔盘、暂停时断开、电视系统目录选择能力和解码仍需实测。
 
 后续追加记录可直接复制下面的格式，删掉不适用项。
 

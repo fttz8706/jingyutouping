@@ -25,6 +25,7 @@
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
 | 字幕样式 | `library/SubtitleStyle.kt` 定义选项，`LibraryStore.subtitleStyle` 读写当前档案并兼容原字号、背景。电视预览和保存见 `ui/SubtitleStyleOption.kt`，样式转换见 `ui/SubtitleRendering.kt`。外挂预览与实播共用 `SubtitleOverlay.kt`。内嵌文字由 Media3 绘制，片源定位优先。 |
+| U 盘与移动硬盘 | `ui/StorageScreen.kt` 负责系统目录选择、子目录与失联退回。`library/StorageDirectory.kt` 用文档 ID 打开只读文件，向 `LibraryMovie.kt` 提供与 SMB 共用的 `MovieFiles`。保留来源隔离，应用不持久化目录授权。 |
 | 媒体源预研 | N28 见[独立结果表](docs/media-source-study.md)。用 `bash tests/media-sources/run.sh` 复现 WebDAV 与 NFSv3 本机只读验证。未接入电视播放器，SMB 逻辑不变。 |
 | 双语字幕 | `ui/DualSubtitles.kt` 分别加载两轨，按同一播放位置和各自的偏移查找对白。`MoviePlayback` 只在连续播放期间保留副轨语言和格式，切集重选新目录条目。`SecondarySubtitleOption.kt` 管遥控器操作，`SubtitleOverlay.kt` 负责避开控制条。手机仍只控制主轨。 |
 | 外挂字幕 | `library/Catalog.kt` 匹配完整片名和语言，`SmbLibrary.kt` 只读当前目录授权文件。`SubtitleText.kt` 解析 SRT、ASS、SSA、WebVTT 纯文本，`Subtitles.kt` 处理编码、重叠与跳转。`ui/SubtitleSelection.kt` 管切轨，`LibraryMovie.kt` 独立读取和校时。字幕失败时保留视频与切换入口。 |
