@@ -4,7 +4,7 @@
 
 ## 接手先看
 
-1. 运行 `git status --short --branch`，保留已有改动。2.5 在 `feature/2.5-subtitles-storage` 开发，基于 `feature/2.4-home-cinema` 的 `42d2185`。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
+1. 运行 `git status --short --branch`，保留已有改动。2.5 在 `feature/2.5-subtitles-storage` 开发，基于已合入 `main` 的 `42d2185`，旧分支节点见 `archive/1.1` 至 `archive/2.4` 标签。2.2 预览 2 见[验收清单](docs/daily-use-verification.md)。用 `git merge-base --is-ancestor b54e4c3 HEAD` 确认包含 2.1 功能和交接清单（退出码 0）。
 2. 从 [README](README.md) 区分 2.5、2.4、2.3 开发功能和 2.2 试用包。按编号查 [todo.md](todo.md)，H 表示上轮范围，V 表示真机验收，N 表示后续需求。开发前核对[明确排除和暂缓的范围](todo.md#明确排除和暂缓的范围)。
 3. [2.1 验证记录](docs/home-experience-verification.md) 包含自动化结果。Redmi 电视、iPhone 和 Mac 的家庭网络联机验收仍待完成，尤其是 DLNA 兼容性。
 
@@ -25,6 +25,7 @@
 | 镜像实时画质保护 | N12 见[同片回放与实机步骤](docs/mirror-pacing-study.md)。`renderer/MirrorTiming.kt` 管会话内时序，`renderer/MirrorQuality.kt` 只建议下次档位。实验方案仅在测试中使用，实际帧率不能从接收端公告推断。 |
 | 家庭媒体库 | `ui/LibraryScreen.kt` 管登录和选片，`library/SmbLibrary.kt` 只读访问 SMB 共享，`library/LibraryStore.kt` 保存收藏与进度。电视搜索见 `ui/MovieSearchPanel.kt` 和 `library/MovieSearch.kt`，仅筛选已加载的当前目录。 |
 | 字幕样式 | `library/SubtitleStyle.kt` 定义选项，`LibraryStore.subtitleStyle` 读写当前档案并兼容原字号、背景。电视预览和保存见 `ui/SubtitleStyleOption.kt`，样式转换见 `ui/SubtitleRendering.kt`。外挂预览与实播共用 `SubtitleOverlay.kt`。内嵌文字由 Media3 绘制，片源定位优先。 |
+| 媒体源预研 | N28 见[独立结果表](docs/media-source-study.md)。用 `bash tests/media-sources/run.sh` 复现 WebDAV 与 NFSv3 本机只读验证。未接入电视播放器，SMB 逻辑不变。 |
 | 双语字幕 | `ui/DualSubtitles.kt` 分别加载两轨，按同一播放位置和各自的偏移查找对白。`MoviePlayback` 只在连续播放期间保留副轨语言和格式，切集重选新目录条目。`SecondarySubtitleOption.kt` 管遥控器操作，`SubtitleOverlay.kt` 负责避开控制条。手机仍只控制主轨。 |
 | 外挂字幕 | `library/Catalog.kt` 匹配完整片名和语言，`SmbLibrary.kt` 只读当前目录授权文件。`SubtitleText.kt` 解析 SRT、ASS、SSA、WebVTT 纯文本，`Subtitles.kt` 处理编码、重叠与跳转。`ui/SubtitleSelection.kt` 管切轨，`LibraryMovie.kt` 独立读取和校时。字幕失败时保留视频与切换入口。 |
 | 观看档案 | `ui/WatchProfileHost.kt` 和 `ui/WatchProfilePanel.kt` 管理选择。进入档案管理时 `ui/LibraryScreen.kt` 断开 SMB 并销毁旧会话。`library/WatchProfiles.kt` 以 UUID 分开存储，初始档案原地沿用旧数据。新增读写入口要传入当前档案，含 `LoginVault` 的凭据绑定。 |
