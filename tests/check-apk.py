@@ -43,7 +43,7 @@ def verify_exports(native, expected):
 
 
 root = pathlib.Path(__file__).resolve().parent.parent
-apk = root / "dist/JingyuCast-2.2.0-alpha2.apk"
+apk = root / "dist/JingyuCast-2.5.0-alpha1.apk"
 with zipfile.ZipFile(apk) as bundle:
     assert bundle.testzip() is None
     for page in ("album", "remote", "diagnostics", "clip", "quick", "link", "report"):
